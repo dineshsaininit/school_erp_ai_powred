@@ -6,6 +6,8 @@ import { Ctx, type RequestCtx, RequirePermission } from "../../common/context";
 import { badRequest, conflict, forbidden, notFound, ZodPipe } from "../../common/errors";
 import { LookupsService } from "../../common/lookups.service";
 import { ScopeService } from "../../common/scope.service";
+import { can } from "../../common/permissions";
+import { marksBarred, stageForGradeName, stageLabel } from "../../common/stages";
 import { newId, round1 } from "../../common/util";
 import { zDate, zId } from "../../common/validation";
 import { DB, type Db } from "../../database/db";
@@ -54,14 +56,18 @@ export class ExamsController {
     return ex.map((exam) => ({ ...examOut(exam), entered: e.get(exam.id) ?? 0, expected: (x.get(exam.id) ?? 0) * (s.get(exam.id) ?? 0) }));
   }
 
-  @RequirePermission("exams:write")
+  @RequirePermission("exams:manage")
   @Post()
   async create(@Ctx() ctx: RequestCtx, @Body(new ZodPipe(ExamCreate)) b: z.infer<typeof ExamCreate>) {
     if (b.startDate > b.endDate) throw badRequest("Exam must end on or after its start date");
-    if (ctx.role === "TEACHER") throw forbidden("Only management can schedule exams");
     const lk = await this.lookups.load(ctx.schoolId);
     if (!lk.currentYearId) throw badRequest("No current academic year");
     if (b.subjectIds.some((id) => !lk.subject.has(id)) || b.gradeIds.some((id) => !lk.grade.has(id))) throw badRequest("Unknown subject or grade");
+    // SRS GRD-01: a marks-based exam may not be attached to a stage that is assessed observationally.
+    const barred = b.gradeIds.map((id) => lk.grade.get(id)!).filter((g) => marksBarred(stageForGradeName(g.name)));
+    if (barred.length) {
+      throw badRequest(`${barred.map((g) => g.name).join(", ")} ${barred.length > 1 ? "are" : "is"} in the ${stageLabel(stageForGradeName(barred[0].name))} Stage, which is assessed through observation, not marks. Use the Holistic Progress Card for these classes.`);
+    }
     return this.db.transaction(async (tx) => {
       const [e] = await tx.insert(exams).values({ id: newId("ex"), schoolId: ctx.schoolId, academicYearId: lk.currentYearId!, name: b.name, term: b.term, startDate: b.startDate, endDate: b.endDate, maxMarks: b.maxMarks }).returning();
       await tx.insert(examSubjects).values(b.subjectIds.map((subjectId, position) => ({ examId: e.id, subjectId, position })));
@@ -72,10 +78,10 @@ export class ExamsController {
   }
 
   /** Status changes (open marks entry, publish). Publishing locks marks. */
-  @RequirePermission("exams:write")
+  @RequirePermission("exams:manage")
   @Patch(":id")
   async patch(@Ctx() ctx: RequestCtx, @Param("id") id: string, @Body(new ZodPipe(ExamPatch)) b: z.infer<typeof ExamPatch>) {
-    if (ctx.role === "TEACHER") throw forbidden("Only management can change exam status");
+    if (b.status === "PUBLISHED" && !can(ctx.role, "results:publish")) throw forbidden("You are not authorised to publish results");
     await this.exam(ctx.schoolId, id);
     return this.db.transaction(async (tx) => {
       const [e] = await tx.update(exams).set({ status: b.status }).where(eq(exams.id, id)).returning();
@@ -102,7 +108,7 @@ export class ExamsController {
   }
 
   /** Saves marks for one subject. Teachers may only enter marks for sections/subjects they teach. */
-  @RequirePermission("exams:write")
+  @RequirePermission("marks:write")
   @Patch(":id/marks")
   async saveMarks(@Ctx() ctx: RequestCtx, @Param("id") id: string, @Body(new ZodPipe(SaveMarks)) b: z.infer<typeof SaveMarks>) {
     const ex = await this.exam(ctx.schoolId, id);
@@ -120,6 +126,10 @@ export class ExamsController {
     if (ens.length !== ids.length) throw badRequest("Some students are not actively enrolled");
     const grades = new Set((await this.db.select({ id: examGrades.gradeId }).from(examGrades).where(eq(examGrades.examId, id))).map((g) => g.id));
     if (ens.some((e) => !grades.has(e.gradeId))) throw badRequest("Some students are not in a grade that sits this exam");
+    // SRS GRD-01: second gate, in case an exam predates the stage rule.
+    const lkMarks = await this.lookups.load(ctx.schoolId);
+    const barredMark = ens.map((e) => lkMarks.grade.get(e.gradeId)).find((g) => g && marksBarred(stageForGradeName(g.name)));
+    if (barredMark) throw badRequest(`${barredMark.name} is assessed through observation, not marks. Record progress on the Holistic Progress Card instead.`);
     for (const sectionId of new Set(ens.map((e) => e.sectionId))) await this.scope.assertTeaches(ctx, sectionId, b.subjectId);
 
     await this.db.transaction(async (tx) => {
@@ -137,6 +147,10 @@ export class ExamsController {
     const ex = await this.exam(ctx.schoolId, id);
     if (this.scope.isFamily(ctx)) throw forbidden("Use the student profile to view published results");
     await this.scope.assertSection(ctx, q.sectionId);
+    // SRS GRD-08: ranked result sheets are not produced for stages assessed observationally.
+    const lkRes = await this.lookups.load(ctx.schoolId);
+    const secGrade = lkRes.grade.get(lkRes.section.get(q.sectionId)?.gradeId ?? "");
+    if (secGrade && marksBarred(stageForGradeName(secGrade.name))) throw badRequest(`${secGrade.name} is assessed through observation; there is no ranked result sheet for this class.`);
     const [lk, subs, ens] = await Promise.all([
       this.lookups.load(ctx.schoolId),
       this.subjectIds(id),

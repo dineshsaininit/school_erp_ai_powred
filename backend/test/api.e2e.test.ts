@@ -275,3 +275,92 @@ describe("homework files", () => {
     await parent.del(`/homework/files/${sub.body.id}`).expect(204);
   });
 });
+
+/**
+ * SRS v2.0 Phase 0 — stage-aware assessment and admission screening.
+ * Foundational Stage (pre-primary to Class 2) is assessed by observation, not marks:
+ * CBSE HPC Teacher Guide / NCF-FS 2022. Screening at admission is barred by RTE s.13.
+ */
+describe("stage-aware assessment", () => {
+  const gradeNamed = async (admin: Awaited<ReturnType<typeof as>>, name: string) => {
+    const gs = await admin.get("/academics/grades");
+    expect(gs.status).toBe(200);
+    const g = (gs.body as { id: string; name: string }[]).find((x) => x.name === name);
+    expect(g).toBeDefined();
+    return g!;
+  };
+
+  it("refuses to schedule a marks-based exam for a Foundational grade", async () => {
+    const admin = await as("admin@aasiom.in");
+    const nursery = await gradeNamed(admin, "Nursery");
+    const subs = await admin.get("/subjects");
+    const r = await admin.post("/exams", {
+      name: "Unit Test 3", term: "Term 2", startDate: "2027-01-10", endDate: "2027-01-14",
+      maxMarks: 25, subjectIds: [(subs.body as { id: string }[])[0].id], gradeIds: [nursery.id],
+    });
+    expect(r.status).toBe(400);
+    expect(r.body.message).toMatch(/Foundational/);
+  });
+
+  it("still schedules an exam for a Secondary grade", async () => {
+    const admin = await as("admin@aasiom.in");
+    const ten = await gradeNamed(admin, "Class 10");
+    const subs = await admin.get("/subjects");
+    const r = await admin.post("/exams", {
+      name: "Pre-Board", term: "Term 2", startDate: "2027-01-10", endDate: "2027-01-14",
+      maxMarks: 80, subjectIds: [(subs.body as { id: string }[])[0].id], gradeIds: [ten.id],
+    });
+    expect(r.status).toBe(201);
+  });
+
+  it("refuses a ranked result sheet for a Foundational section", async () => {
+    const admin = await as("admin@aasiom.in");
+    const nurseryGrade = await gradeNamed(admin, "Nursery");
+    const secs = await admin.get("/academics/sections");
+    const nursery = (secs.body as { id: string; gradeId: string }[]).find((s) => s.gradeId === nurseryGrade.id);
+    expect(nursery).toBeDefined();
+    const exams = await admin.get("/exams");
+    const exId = (exams.body as { id: string }[])[0].id;
+    const r = await admin.get(`/exams/${exId}/results?sectionId=${nursery!.id}`);
+    expect(r.status).toBe(400);
+    expect(r.body.message).toMatch(/observation/i);
+  });
+
+  it("separates marks entry from exam management and result publication", async () => {
+    const teacher = await as("rakesh.joshi@aasiom.in");
+    const subs = await teacher.get("/subjects");
+    // A teacher may not schedule an exam...
+    const create = await teacher.post("/exams", {
+      name: "Teacher-made", term: "Term 2", startDate: "2027-02-01", endDate: "2027-02-02",
+      maxMarks: 20, subjectIds: [(subs.body as { id: string }[])[0].id], gradeIds: ["x"],
+    });
+    expect(create.status).toBe(403);
+    // ...nor publish results.
+    const exams = await teacher.get("/exams");
+    const exId = (exams.body as { id: string }[])[0].id;
+    const publish = await teacher.patch(`/exams/${exId}`, { status: "PUBLISHED" });
+    expect(publish.status).toBe(403);
+  });
+});
+
+describe("admission screening", () => {
+  it("refuses a screening score for a class the school has not opted in", async () => {
+    const admin = await as("admin@aasiom.in");
+    const r = await admin.post("/admissions", {
+      applicantName: "Test Applicant", gradeApplied: "Nursery", guardianName: "Test Guardian",
+      phone: "+91 9000000000", source: "WALK_IN", score: 72,
+    });
+    expect(r.status).toBe(400);
+    expect(r.body.message).toMatch(/Screening scores are not recorded/);
+  });
+
+  it("accepts the same application without a score", async () => {
+    const admin = await as("admin@aasiom.in");
+    const r = await admin.post("/admissions", {
+      applicantName: "Test Applicant", gradeApplied: "Nursery", guardianName: "Test Guardian",
+      phone: "+91 9000000000", source: "WALK_IN",
+    });
+    expect(r.status).toBe(201);
+    expect(r.body.score).toBeUndefined();
+  });
+});

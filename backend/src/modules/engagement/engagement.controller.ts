@@ -8,6 +8,7 @@ import { z } from "zod";
 import { AuditService } from "../../common/audit.service";
 import { Ctx, type RequestCtx, RequirePermission } from "../../common/context";
 import { badRequest, conflict, notFound, ZodPipe } from "../../common/errors";
+import { screeningAllowed, stageForGradeName, stageLabel } from "../../common/stages";
 import { newId, todayIn } from "../../common/util";
 import { compact, zDate, zName } from "../../common/validation";
 import { DB, type Db } from "../../database/db";
@@ -119,6 +120,12 @@ export class EngagementController {
   @Post("admissions")
   async createAdmission(@Ctx() ctx: RequestCtx, @Body(new ZodPipe(AdmissionCreate)) b: z.infer<typeof AdmissionCreate>) {
     return this.db.transaction(async (tx) => {
+      // SRS ADM-01 / REG-03: RTE s.13 prohibits screening for admission. A score may only be
+      // recorded for a stage the school has explicitly opted in (SCREENING_ALLOWED_STAGES).
+      const stage = stageForGradeName(b.gradeApplied);
+      if (b.score !== undefined && !screeningAllowed(stage)) {
+        throw badRequest(`Screening scores are not recorded for ${stageLabel(stage)} Stage admissions. Remove the score, or have the school record an approved basis for screening this class first.`);
+      }
       const [a] = await tx.insert(admissions).values({ id: newId("adm"), schoolId: ctx.schoolId, ...b, stage: "INQUIRY", createdAt: todayIn() }).returning();
       await this.audit.record(tx, ctx, "CREATE", "admission", a.id, `New admission inquiry ${a.id} for ${a.gradeApplied}`);
       return admissionOut(a);
