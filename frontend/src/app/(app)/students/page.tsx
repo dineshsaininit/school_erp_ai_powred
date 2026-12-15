@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Download, Filter, LayoutGrid, List, Phone, Plus, Search, Upload, UserPlus, X } from "lucide-react";
-import { api, type StudentRow } from "@/lib/api";
+import { api, photoUrl, type StudentRow } from "@/lib/api";
 import { useApi, useDebounced } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import type { GuardianRelationship } from "@/lib/types";
@@ -52,7 +52,7 @@ export default function StudentsPage() {
 
       <Card>
         <div className="flex flex-col gap-3 border-b p-4 lg:flex-row lg:items-center">
-          <div className="flex-1"><Input icon={<Search className="h-4 w-4" />} placeholder="Search name, admission no. or guardian…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <div className="flex-1"><Input icon={<Search className="h-4 w-4" />} placeholder="Search name, parent, phone, village, previous school, date of birth…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <div className="grid grid-cols-3 gap-2 lg:flex">
             <Select value={gradeId} onChange={(e) => { setGradeId(e.target.value); setSectionId(""); }} className="lg:w-40" aria-label="Grade">
               <option value="">All classes</option>
@@ -103,7 +103,7 @@ export default function StudentsPage() {
                       <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.fullName}`} checked={selected.has(r.id)} onChange={() => { const s = new Set(selected); s.has(r.id) ? s.delete(r.id) : s.add(r.id); setSelected(s); }} className="accent-[rgb(var(--primary))]" /></td>
                       <td>
                         <div className="flex items-center gap-3">
-                          <Avatar name={r.fullName} size={36} />
+                          <Avatar name={r.fullName} size={36} src={photoUrl.student(r.id, r.hasPhoto)} />
                           <div><p className="font-semibold">{r.fullName}</p><p className="text-xs text-subtle">{r.admissionNumber} · {r.gender === "M" ? "Male" : "Female"}{ageFrom(r.dateOfBirth) !== undefined && `, ${ageFrom(r.dateOfBirth)} yrs`}</p></div>
                         </div>
                       </td>
@@ -140,7 +140,7 @@ function StudentCard({ r }: { r: StudentRow }) {
   return (
     <Link href={`/students/${r.id}`} className="card card-hover block p-5">
       <div className="flex items-start justify-between">
-        <Avatar name={r.fullName} size={48} />
+        <Avatar name={r.fullName} size={48} src={photoUrl.student(r.id, r.hasPhoto)} />
         <Badge tone={r.feeDue > 0 ? "danger" : "success"}>{r.feeDue > 0 ? "Fee due" : "Fees clear"}</Badge>
       </div>
       <p className="mt-3 font-semibold">{r.fullName}</p>

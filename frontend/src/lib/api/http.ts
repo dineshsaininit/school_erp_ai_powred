@@ -12,6 +12,9 @@ import type { Api } from "./mock";
 
 const BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "") + "/api/v1";
 
+/** URL of a binary resource (e.g. a photo) for <img src>; the session cookie goes along on same-site requests. */
+export const mediaUrl = (path: string) => BASE + path;
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) { super(message); }
 }

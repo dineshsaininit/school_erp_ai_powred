@@ -12,7 +12,7 @@ import { CountersService } from "../../common/counters.service";
 import { DB, type Db, type Tx } from "../../database/db";
 import {
   academicYears, attendanceEntries, enrollments, examMarks, exams, feeInvoices, guardians, homework, homeworkSubmissions,
-  payments, sections, studentGuardians, students, timetableSlots,
+  payments, photos, sections, studentGuardians, students, timetableSlots,
 } from "../../database/schema";
 
 type StudentRec = typeof students.$inferSelect;
@@ -26,7 +26,18 @@ export const studentOut = (s: StudentRec) => ({
   id: s.id, fullName: s.fullName, admissionNumber: s.admissionNumber, dateOfBirth: s.dateOfBirth ?? "", status: s.status,
   gender: s.gender, bloodGroup: s.bloodGroup ?? "—", category: "—", religion: "—", address: s.address ?? "—", city: s.city ?? "—",
   admissionDate: s.admissionDate,
+  ...compact({
+    placeOfBirth: s.placeOfBirth, previousSchool: s.previousSchool, motherName: s.motherName, aadhaarLast4: s.aadhaarLast4,
+    admittedClass: s.admittedClass, formNumber: s.formNumber,
+  }),
 });
+/** Roles that see office-only fields (where a record came from, notes to check against the paper form). */
+const OFFICE_ROLES: RequestCtx["role"][] = ["SCHOOL_ADMIN", "PRINCIPAL", "STAFF", "ACCOUNTANT", "TEACHER"];
+
+/** Lower-cased text plus a punctuation-free copy, so "b.com", "9876 543210" and "18/12/2017" all match. */
+const norm = (s: string) => s.toLowerCase();
+const squash = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const dmy = (iso?: string | null) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "");
 export const enrollmentOut = (e: EnrollmentRec) => compact(clean(e));
 
 @Injectable()
@@ -47,7 +58,7 @@ export class StudentsService {
     if (only && !only.length) return [];
     const today = todayIn();
     const byIds = <T>(col: Parameters<typeof inArray>[0]) => (only ? inArray(col, only) : undefined) as T;
-    const [st, ens, links, dues, att, lk] = await Promise.all([
+    const [st, ens, links, dues, att, lk, pics] = await Promise.all([
       this.db.select().from(students).where(and(eq(students.schoolId, schoolId), byIds(students.id))).orderBy(asc(students.id)),
       this.db.select().from(enrollments).where(and(eq(enrollments.schoolId, schoolId), byIds(enrollments.studentId))).orderBy(desc(enrollments.startDate)),
       this.db.select({ studentId: studentGuardians.studentId, relationship: studentGuardians.relationship, isPrimary: studentGuardians.isPrimary, name: guardians.fullName, phone: guardians.phone })
@@ -57,7 +68,9 @@ export class StudentsService {
         .from(feeInvoices).where(and(eq(feeInvoices.schoolId, schoolId), lte(feeInvoices.dueDate, today), byIds(feeInvoices.studentId))).groupBy(feeInvoices.studentId),
       this.attendanceCounts(schoolId, only),
       this.lookups.load(schoolId),
+      this.db.select({ id: photos.ownerId }).from(photos).where(and(eq(photos.schoolId, schoolId), eq(photos.ownerType, "STUDENT"), byIds(photos.ownerId))),
     ]);
+    const withPhoto = new Set(pics.map((p) => p.id));
     const enrollmentOf = new Map<string, EnrollmentRec>();
     for (const e of ens) {
       const cur = enrollmentOf.get(e.studentId);
@@ -80,6 +93,7 @@ export class StudentsService {
         primaryGuardian: g ? { name: g.name, phone: g.phone ?? undefined, relationship: g.relationship } : undefined,
         attendancePct: att.get(s.id) ?? 100,
         feeDue: dueOf.get(s.id) ?? 0,
+        hasPhoto: withPhoto.has(s.id),
       };
     });
   }
@@ -108,12 +122,68 @@ export class StudentsService {
         .where(and(eq(enrollments.schoolId, ctx.schoolId), eq(enrollments.status, "ACTIVE"), inArray(enrollments.sectionId, secs.length ? secs : ["-"])))).map((r) => r.id);
     }
     let rows = await this.rows(ctx.schoolId, only);
-    const q = f.q?.toLowerCase().trim();
-    if (q) rows = rows.filter((r) => r.fullName.toLowerCase().includes(q) || r.admissionNumber.toLowerCase().includes(q) || r.primaryGuardian?.name.toLowerCase().includes(q));
+    if (f.q?.trim()) {
+      // Best matches first (whole-word and whole-phrase matches), then the usual order.
+      const hits = await this.search(ctx.schoolId, f.q, new Map(rows.map((r) => [r.id, r.className])));
+      rows = rows.filter((r) => hits.has(r.id)).map((r, i) => ({ r, i })).sort((a, b) => hits.get(b.r.id)! - hits.get(a.r.id)! || a.i - b.i).map((x) => x.r);
+    }
     if (f.gradeId) rows = rows.filter((r) => r.enrollment?.gradeId === f.gradeId);
     if (f.sectionId) rows = rows.filter((r) => r.enrollment?.sectionId === f.sectionId);
     if (f.status) rows = rows.filter((r) => r.status === f.status);
     return pageOf(rows, f.page, f.pageSize);
+  }
+
+  /**
+   * Free-text search over everything recorded about a student: names (in any order), admission and form numbers,
+   * class, date of birth, address/village, place of birth, previous school, Aadhaar last 4 digits, and every linked
+   * guardian's name, phones, occupation and qualification. Every word of the query must match somewhere.
+   */
+  async search(schoolId: string, q: string, classOf: Map<string, string>) {
+    const HONORIFIC = /^(dr|mr|mrs|ms|shri|smt|sou|late)\.?$/i;
+    const words = q.trim().split(/\s+/).filter((w) => w && !HONORIFIC.test(w)).slice(0, 12);
+    const ids = [...classOf.keys()];
+    const out = new Map<string, number>();
+    if (!ids.length || !words.length) return out;
+    const [st, gs] = await Promise.all([
+      this.db.select().from(students).where(and(eq(students.schoolId, schoolId), inArray(students.id, ids))),
+      this.db.select({ studentId: studentGuardians.studentId, rel: studentGuardians.relationship, g: guardians }).from(studentGuardians)
+        .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
+        .where(and(eq(studentGuardians.schoolId, schoolId), eq(studentGuardians.status, "ACTIVE"), inArray(studentGuardians.studentId, ids))),
+    ]);
+    const extra = new Map<string, string[]>();
+    for (const { studentId, rel, g } of gs) {
+      const a = extra.get(studentId) ?? [];
+      a.push(rel, g.fullName, g.phone ?? "", g.altPhone ?? "", g.occupation ?? "", g.qualification ?? "", g.email ?? "", g.aadhaarLast4 ?? "");
+      extra.set(studentId, a);
+    }
+    const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const asWord = (w: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${esc(norm(w))}($|[^\\p{L}\\p{N}])`, "u");
+    const tests = words.map((w) => ({ w: norm(w), flat: squash(w), word: asWord(w), short: /^\d{1,2}$/.test(w) }));
+    const phrase = norm(words.join(" "));
+    for (const s of st) {
+      const text = [s.fullName, s.admissionNumber, s.formNumber, s.dateOfBirth, dmy(s.dateOfBirth), s.address, s.city, s.placeOfBirth,
+        s.previousSchool, s.motherName, s.aadhaarLast4, s.admittedClass, s.bloodGroup, classOf.get(s.id), ...(extra.get(s.id) ?? [])]
+        .filter(Boolean).join(" | ");
+      const hay = norm(text), flat = squash(text);
+      let score = 0, ok = true;
+      for (const t of tests) {
+        const whole = t.word.test(hay);
+        // 1–2 digit words ("3", "12") would match inside every phone number, so they only match as whole words.
+        if (!(whole || (!t.short && (hay.includes(t.w) || (t.flat.length > 0 && flat.includes(t.flat)))))) { ok = false; break; }
+        if (whole) score += 1;
+      }
+      if (!ok) continue;
+      if (words.length > 1 && hay.includes(phrase)) score += words.length;
+      out.set(s.id, score);
+    }
+    return out;
+  }
+
+  /** A stored photo (student or guardian); null when none. */
+  async photo(schoolId: string, ownerType: "STUDENT" | "GUARDIAN", ownerId: string) {
+    const [p] = await this.db.select({ mimeType: photos.mimeType, data: photos.data }).from(photos)
+      .where(and(eq(photos.schoolId, schoolId), eq(photos.ownerType, ownerType), eq(photos.ownerId, ownerId)));
+    return p ?? null;
   }
 
   async row(schoolId: string, id: string) {
@@ -149,6 +219,11 @@ export class StudentsService {
       : [];
     const hwCounts = await this.homeworkCounts(hw.map((h) => h.id));
     const yearLabel = new Map(years.map((y) => [y.id, y.label]));
+    const guardianPics = gs.length ? new Set((await this.db.select({ id: photos.ownerId }).from(photos)
+      .where(and(eq(photos.schoolId, sid), eq(photos.ownerType, "GUARDIAN"), inArray(photos.ownerId, gs.map((g) => g.guardian.id))))).map((p) => p.id)) : new Set<string>();
+    const [rec] = OFFICE_ROLES.includes(ctx.role)
+      ? await this.db.select({ sourceRef: students.sourceRef, remarks: students.remarks }).from(students).where(eq(students.id, id))
+      : [];
 
     const stageBarred = !!active && marksBarred(lk.grade.get(active.gradeId)?.name ?? "");
     const results = (stageBarred ? [] : published).map((ex) => {
@@ -163,7 +238,8 @@ export class StudentsService {
 
     return {
       ...base,
-      guardians: gs.map(({ link, guardian }) => ({ ...clean(link), guardian: compact(clean(guardian)) })),
+      ...(rec ? compact(rec) : {}),
+      guardians: gs.map(({ link, guardian }) => ({ ...clean(link), guardian: compact(clean(guardian)), hasPhoto: guardianPics.has(guardian.id) })),
       enrollments: ens.map((e) => ({ ...enrollmentOut(e), label: lk.label(e.sectionId), year: yearLabel.get(e.academicYearId) ?? "" })),
       invoices: inv.map((i) => invoiceOut(i)),
       payments: pays.map(paymentOut),
@@ -266,7 +342,8 @@ export class StudentsService {
     });
   }
 
-  async update(ctx: RequestCtx, id: string, patch: Partial<Pick<StudentRec, "fullName" | "dateOfBirth" | "gender" | "bloodGroup" | "address" | "city" | "status">>) {
+  async update(ctx: RequestCtx, id: string, patch: Partial<Pick<StudentRec, "fullName" | "dateOfBirth" | "gender" | "bloodGroup" | "address" | "city" | "status"
+    | "placeOfBirth" | "previousSchool" | "motherName" | "aadhaarLast4" | "remarks">>) {
     await this.db.transaction(async (tx) => {
       const [s] = await tx.update(students).set(patch).where(and(eq(students.id, id), eq(students.schoolId, ctx.schoolId))).returning({ id: students.id });
       if (!s) throw notFound("Student");
@@ -275,7 +352,8 @@ export class StudentsService {
     return this.row(ctx.schoolId, id);
   }
 
-  async addGuardian(ctx: RequestCtx, studentId: string, b: { guardianId?: string; fullName?: string; phone?: string; email?: string; occupation?: string; relationship: Relationship; isPrimary?: boolean }) {
+  async addGuardian(ctx: RequestCtx, studentId: string, b: { guardianId?: string; fullName?: string; phone?: string; email?: string; occupation?: string; relationship: Relationship; isPrimary?: boolean;
+    altPhone?: string; qualification?: string; aadhaarLast4?: string }) {
     const [st] = await this.db.select({ id: students.id }).from(students).where(and(eq(students.id, studentId), eq(students.schoolId, ctx.schoolId)));
     if (!st) throw notFound("Student");
     return this.db.transaction(async (tx) => {
@@ -286,7 +364,8 @@ export class StudentsService {
       } else {
         if (!b.fullName) throw badRequest("fullName or guardianId is required");
         guardianId = newId("gu");
-        await tx.insert(guardians).values({ id: guardianId, schoolId: ctx.schoolId, fullName: b.fullName, phone: b.phone, email: b.email, occupation: b.occupation });
+        await tx.insert(guardians).values({ id: guardianId, schoolId: ctx.schoolId, fullName: b.fullName, phone: b.phone, email: b.email, occupation: b.occupation,
+          altPhone: b.altPhone, qualification: b.qualification, aadhaarLast4: b.aadhaarLast4 });
       }
       if (b.isPrimary) await tx.update(studentGuardians).set({ isPrimary: false }).where(eq(studentGuardians.studentId, studentId));
       const [link] = await tx.insert(studentGuardians).values({ schoolId: ctx.schoolId, studentId, guardianId, relationship: b.relationship, isPrimary: !!b.isPrimary }).returning();

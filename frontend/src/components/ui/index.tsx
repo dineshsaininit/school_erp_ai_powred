@@ -1,5 +1,5 @@
 "use client";
-import { forwardRef, useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { forwardRef, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Inbox, Loader2, TrendingDown, TrendingUp, X } from "lucide-react";
 import { cn, initials } from "@/lib/utils";
@@ -118,8 +118,16 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
 
 /* ---------------- Avatar ---------------- */
 const avatarColors = ["from-blue-500 to-indigo-600", "from-emerald-500 to-teal-600", "from-orange-400 to-rose-500", "from-fuchsia-500 to-purple-600", "from-sky-500 to-cyan-600", "from-amber-400 to-orange-500", "from-violet-500 to-indigo-500", "from-rose-500 to-pink-600"];
-export function Avatar({ name, size = 36, className }: { name: string; size?: number; className?: string }) {
+export function Avatar({ name, size = 36, className, src }: { name: string; size?: number; className?: string; src?: string }) {
   const h = [...name].reduce((a, c) => a + c.charCodeAt(0), 0);
+  const [broken, setBroken] = useState(false);
+  if (src && !broken) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- authenticated API image, not a static asset
+      <img src={src} alt={name} loading="lazy" onError={() => setBroken(true)}
+        className={cn("inline-block shrink-0 rounded-full object-cover object-top ring-2 ring-surface", className)} style={{ width: size, height: size }} />
+    );
+  }
   return (
     <span
       className={cn("inline-grid shrink-0 place-items-center rounded-full bg-gradient-to-br font-semibold text-white ring-2 ring-surface", avatarColors[h % avatarColors.length], className)}

@@ -2,9 +2,10 @@
 import Link from "next/link";
 import { use, useState } from "react";
 import {
-  ArrowLeft, Cake, CalendarDays, Droplet, FileText, IdCard, Mail, MapPin, MessageSquare, Pencil, Phone, Printer, ShieldX, Star, UserRound,
+  ArrowLeft, Baby, Cake, CalendarDays, ClipboardList, Droplet, FileText, Fingerprint, GraduationCap, Hash, IdCard, Mail, MapPin, MessageSquare, Pencil, Phone,
+  Printer, School, ShieldX, Star, UserRound,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, photoUrl } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { ageFrom, cn, fmtDate, money } from "@/lib/utils";
@@ -33,7 +34,7 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
       <Card className="overflow-hidden">
         <div className="relative h-28 bg-gradient-to-r from-[#16316a] via-[#3b5bdb] to-[#22a6b3]"><div className="grid-bg absolute inset-0 opacity-50" /></div>
         <div className="flex flex-col gap-4 px-6 pb-6 md:flex-row md:items-end">
-          <Avatar name={s.fullName} size={96} className="-mt-12 ring-4" />
+          <Avatar name={s.fullName} size={96} className="-mt-12 ring-4" src={photoUrl.student(s.id, s.hasPhoto)} />
           <div className="flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-display text-2xl font-bold">{s.fullName}</h1>
@@ -67,10 +68,16 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
                   [Cake, "Date of birth", s.dateOfBirth ? `${fmtDate(s.dateOfBirth)} (${ageFrom(s.dateOfBirth)} yrs)` : "—"],
                   [UserRound, "Gender", s.gender === "M" ? "Male" : "Female"],
                   [Droplet, "Blood group", s.bloodGroup],
+                  [Baby, "Place of birth", s.placeOfBirth],
+                  [UserRound, "Mother's name", s.motherName],
+                  [Fingerprint, "Aadhaar (last 4 digits)", s.aadhaarLast4 && `XXXX XXXX ${s.aadhaarLast4}`],
                   [Star, "Category / Religion", `${s.category} · ${s.religion}`],
-                  [MapPin, "Address", `${s.address}, ${s.city}`],
+                  [MapPin, "Address", s.city !== "—" && !s.address.toLowerCase().includes(s.city.toLowerCase()) ? `${s.address}, ${s.city}` : s.address],
+                  [School, "Previous school", s.previousSchool],
+                  [GraduationCap, "Class at admission", s.admittedClass],
+                  [Hash, "Admission form no.", s.formNumber],
                   [CalendarDays, "Admitted on", fmtDate(s.admissionDate)],
-                ].map(([I, k, v]) => {
+                ].filter(([, , v]) => v !== undefined && v !== "").map(([I, k, v]) => {
                   const Icon = I as typeof Cake;
                   return (
                     <div key={k as string} className="flex gap-3">
@@ -80,6 +87,13 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
                   );
                 })}
               </dl>
+              {(s.remarks || s.sourceRef) && (
+                <div className="mt-5 rounded-xl border border-warning/40 bg-warning-soft/60 p-3 text-sm">
+                  <p className="flex items-center gap-2 text-xs font-semibold text-warning"><ClipboardList className="h-4 w-4" /> Office notes (not shown to parents)</p>
+                  {s.remarks && <p className="mt-1.5">{s.remarks}</p>}
+                  {s.sourceRef && <p className="mt-1.5 text-xs text-muted">Source: {s.sourceRef}</p>}
+                </div>
+              )}
             </Card>
             <div className="grid gap-4 xl:col-span-2 sm:grid-cols-3">
               <Card className="flex flex-col items-center p-5 text-center">
@@ -110,13 +124,14 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
             {s.guardians.map((g) => (
               <Card key={g.guardianId} className="p-5">
                 <div className="flex items-start gap-4">
-                  <Avatar name={g.guardian.fullName} size={52} />
+                  <Avatar name={g.guardian.fullName} size={52} src={photoUrl.guardian(s.id, g.guardianId, g.hasPhoto)} />
                   <div className="flex-1">
                     <div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{g.guardian.fullName}</p><Badge tone="info">{g.relationship.toLowerCase()}</Badge>{g.isPrimary && <Badge tone="primary">Primary contact</Badge>}</div>
-                    <p className="text-sm text-muted">{g.guardian.occupation}</p>
+                    <p className="text-sm text-muted">{[g.guardian.occupation, g.guardian.qualification].filter(Boolean).join(" · ")}</p>
                     <div className="mt-3 space-y-1.5 text-sm">
-                      <p className="flex items-center gap-2"><Phone className="h-4 w-4 text-subtle" /> {g.guardian.phone ?? "—"}</p>
+                      <p className="flex items-center gap-2"><Phone className="h-4 w-4 text-subtle" /> {g.guardian.phone ?? "—"}{g.guardian.altPhone && <span className="text-muted"> · {g.guardian.altPhone}</span>}</p>
                       <p className="flex items-center gap-2"><Mail className="h-4 w-4 text-subtle" /> {g.guardian.email ?? "—"}</p>
+                      {g.guardian.aadhaarLast4 && <p className="flex items-center gap-2"><Fingerprint className="h-4 w-4 text-subtle" /> Aadhaar XXXX XXXX {g.guardian.aadhaarLast4}</p>}
                     </div>
                   </div>
                 </div>

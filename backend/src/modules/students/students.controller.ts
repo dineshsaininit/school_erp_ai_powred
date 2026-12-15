@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Res, StreamableFile } from "@nestjs/common";
+import type { Response } from "express";
 import { and, asc, eq, ilike, or } from "drizzle-orm";
 import { z } from "zod";
 import { AuditService } from "../../common/audit.service";
@@ -7,11 +8,14 @@ import { notFound, ZodPipe } from "../../common/errors";
 import { ScopeService } from "../../common/scope.service";
 import { clean, compact, zDate, zId, zLifecycle, zName, zOpt, zPage } from "../../common/validation";
 import { DB, type Db } from "../../database/db";
-import { enrollments, guardians } from "../../database/schema";
+import { enrollments, guardians, studentGuardians } from "../../database/schema";
 import { enrollmentOut, StudentsService } from "./students.service";
 
 const zRel = z.enum(["MOTHER", "FATHER", "GUARDIAN", "OTHER"]);
 const zPhone = z.string().trim().regex(/^[+0-9 ()-]{7,20}$/, "must be a phone number");
+/** Only the last 4 digits of an Aadhaar number are ever stored. */
+const zAadhaar4 = z.string().trim().regex(/^[0-9]{4}$/, "must be the last 4 digits of the Aadhaar number");
+const zText = (max: number) => z.string().trim().max(max).nullable().optional();
 
 const ListQuery = z.object({
   q: zOpt(z.string().max(100)), gradeId: zOpt(zId), sectionId: zOpt(zId), status: zOpt(zLifecycle), ...zPage,
@@ -30,16 +34,30 @@ const Patch_ = z.object({
   fullName: zName.optional(), dateOfBirth: zDate.nullable().optional(), gender: z.enum(["M", "F"]).optional(),
   bloodGroup: z.string().trim().max(5).nullable().optional(), address: z.string().trim().max(300).nullable().optional(),
   city: z.string().trim().max(80).nullable().optional(), status: zLifecycle.optional(),
+  placeOfBirth: zText(80), previousSchool: zText(200), motherName: zText(80), aadhaarLast4: zAadhaar4.nullable().optional(), remarks: zText(1000),
 }).strict();
 const AddGuardian = z.object({
   guardianId: zId.optional(), fullName: zName.optional(), phone: zPhone.optional(), email: z.string().trim().email().max(200).optional(),
   occupation: z.string().trim().max(80).optional(), relationship: zRel, isPrimary: z.boolean().optional(),
+  altPhone: zPhone.optional(), qualification: z.string().trim().max(80).optional(), aadhaarLast4: zAadhaar4.optional(),
 }).strict();
 const PatchGuardianLink = z.object({ relationship: zRel.optional(), isPrimary: z.boolean().optional(), status: zLifecycle.optional() }).strict();
 const Enroll = z.object({ sectionId: zId, startDate: zDate.optional() }).strict();
 const CloseEnrollment = z.object({ status: z.enum(["COMPLETED", "WITHDRAWN"]), endDate: zDate.optional() }).strict();
 const GuardianQuery = z.object({ q: zOpt(z.string().max(100)) });
-const GuardianPatch = z.object({ fullName: zName.optional(), phone: zPhone.nullable().optional(), email: z.string().trim().email().max(200).nullable().optional(), occupation: z.string().trim().max(80).nullable().optional(), status: zLifecycle.optional() }).strict();
+const GuardianPatch = z.object({
+  fullName: zName.optional(), phone: zPhone.nullable().optional(), email: z.string().trim().email().max(200).nullable().optional(), occupation: z.string().trim().max(80).nullable().optional(),
+  altPhone: zPhone.nullable().optional(), qualification: zText(80), aadhaarLast4: zAadhaar4.nullable().optional(), status: zLifecycle.optional(),
+}).strict();
+
+/** Photos are fetched by <img> tags; allow the frontend's origin to embed them and let the browser cache them briefly. */
+function sendPhoto(res: Response, p: { mimeType: string; data: Buffer } | null) {
+  if (!p) throw notFound("Photo");
+  res.setHeader("Content-Type", p.mimeType);
+  res.setHeader("Cache-Control", "private, max-age=3600");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-site");
+  return new StreamableFile(p.data);
+}
 
 @Controller()
 export class StudentsController {
@@ -68,6 +86,24 @@ export class StudentsController {
   async get(@Ctx() ctx: RequestCtx, @Param("id") id: string) {
     await this.scope.assertStudent(ctx, id);
     return this.svc.row(ctx.schoolId, id);
+  }
+
+  @RequirePermission("students:read")
+  @Get("students/:id/photo")
+  async photo(@Ctx() ctx: RequestCtx, @Param("id") id: string, @Res({ passthrough: true }) res: Response) {
+    await this.scope.assertStudent(ctx, id);
+    return sendPhoto(res, await this.svc.photo(ctx.schoolId, "STUDENT", id));
+  }
+
+  /** A guardian's photo, visible to whoever may see the student the guardian is linked to. */
+  @RequirePermission("students:read")
+  @Get("students/:id/guardians/:guardianId/photo")
+  async guardianPhoto(@Ctx() ctx: RequestCtx, @Param("id") id: string, @Param("guardianId") gid: string, @Res({ passthrough: true }) res: Response) {
+    await this.scope.assertStudent(ctx, id);
+    const [link] = await this.db.select({ g: studentGuardians.guardianId }).from(studentGuardians)
+      .where(and(eq(studentGuardians.schoolId, ctx.schoolId), eq(studentGuardians.studentId, id), eq(studentGuardians.guardianId, gid)));
+    if (!link) throw notFound("Photo");
+    return sendPhoto(res, await this.svc.photo(ctx.schoolId, "GUARDIAN", gid));
   }
 
   @RequirePermission("students:write")

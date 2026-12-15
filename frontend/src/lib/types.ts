@@ -77,13 +77,26 @@ export interface Student {
   address: string;
   city: string;
   admissionDate: string;
+  /* From the paper admission form (backend only; absent in the demo dataset). Aadhaar is only ever the last 4 digits. */
+  placeOfBirth?: string;
+  previousSchool?: string;
+  motherName?: string;
+  aadhaarLast4?: string;
+  admittedClass?: string;
+  formNumber?: string;
+  /** Office-only: where the record came from and what to check against the paper form. */
+  sourceRef?: string;
+  remarks?: string;
 }
 export interface Guardian {
   id: string;
   fullName: string;
   email?: string;
   phone?: string;
+  altPhone?: string;
   occupation?: string;
+  qualification?: string;
+  aadhaarLast4?: string;
   status: LifecycleStatus;
 }
 export interface StudentGuardianLink {
@@ -92,6 +105,8 @@ export interface StudentGuardianLink {
   relationship: GuardianRelationship;
   isPrimary: boolean;
   status: LifecycleStatus;
+  /** A photo is stored for this guardian (served by the backend). */
+  hasPhoto?: boolean;
 }
 export interface Enrollment {
   id: string;

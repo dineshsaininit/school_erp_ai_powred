@@ -56,9 +56,34 @@ Use PostgreSQL 16 or 17. `npm run db:migrate` applies migrations, and `npm start
 | `npm run db:migrate` | Apply migrations in `drizzle/` |
 | `npm run db:seed` | Load the demo school into an empty database |
 | `npm run db:reset` | Drop everything, migrate, seed (refused when `NODE_ENV=production`) |
+| `npm run db:import-forms -- <dir> --replace-all-students [--rotate-demo-passwords]` | Replace every student with the records transcribed from paper admission forms (see below) |
 | `npm run db:generate` | Generate a migration after changing `src/database/schema.ts` |
 | `npm test` | End-to-end API tests on an in-memory database (~2 min) |
 | `npm run typecheck` | TypeScript check |
+
+### Loading real students from admission forms
+
+`npm run db:import-forms` reads a bundle folder: `students.json` (format `aasiom-admission-forms/1`) and `photos/*.jpg`.
+In one transaction it removes all students of the school and everything attached to them (enrollments, guardians,
+attendance, fees and receipts, marks, homework submissions, library loans, HPC records, document requests, family
+messages, AI drafts about a student, photos), deactivates parent/student logins that were linked to them, then loads
+the forms: students, guardians (siblings share one record), passport photos, and an enrollment in section A of
+"Class N" of the current year. Staff, timetable, classes and the audit trail are kept.
+
+- It **refuses to run while any account still uses the published demo password**. `--rotate-demo-passwords` sets a
+  new random password on each such account, signs it out, and writes the new passwords to
+  `.data/rotated-passwords-<date>.txt` (mode 0600; `--credentials-out <file>` to choose). Store them, then delete the file.
+- Aadhaar numbers are stored only as their **last 4 digits**; religion and caste are never stored (SRS 3.3).
+- Each student keeps `sourceRef` (PDF and page) and `remarks` (what to check against the paper form). Staff see
+  these on the profile as "Office notes"; parents and students never do.
+- Stop the API first when using the embedded database (PGlite allows one process at a time).
+- Against Neon/PostgreSQL: `DATABASE_URL=<url> npm run db:import-forms -- …` (applies migrations first).
+
+Student search (`GET /students?q=`) matches every word of the query anywhere in the record: names in any order,
+admission/form number, class, date of birth (`2017-12-18` or `18/12/2017`), address/village, place of birth,
+previous school, Aadhaar last 4, and each guardian's name, phones, occupation and qualification. One- and two-digit
+words only match whole words, and best matches come first. Photos: `GET /students/:id/photo` and
+`GET /students/:id/guardians/:guardianId/photo`, with the same access rules as the student profile.
 
 ## Layout
 

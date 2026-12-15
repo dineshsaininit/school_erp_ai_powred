@@ -35,6 +35,8 @@ export interface StudentRow extends Student {
   primaryGuardian?: { name: string; phone?: string; relationship: GuardianRelationship };
   attendancePct: number;
   feeDue: number;
+  /** A passport photo is stored (backend only). */
+  hasPhoto?: boolean;
 }
 const toRow = (s: Student): StudentRow => {
   const e = enrollmentOf(s.id);

@@ -202,6 +202,17 @@ export const students = pgTable("students", {
   address: text("address"),
   city: text("city"),
   admissionDate: date("admission_date", { mode: "string" }).notNull(),
+  /** From the paper admission form. Religion/caste are never stored (SRS 3.3); Aadhaar only as its last 4 digits. */
+  placeOfBirth: text("place_of_birth"),
+  previousSchool: text("previous_school"),
+  motherName: text("mother_name"),
+  aadhaarLast4: text("aadhaar_last4"),
+  admittedClass: text("admitted_class"),
+  formNumber: text("form_number"),
+  /** Where the record came from (e.g. "Class 3 forms, page 61"); office use only. */
+  sourceRef: text("source_ref"),
+  /** Office notes, e.g. fields to check against the paper form; not shown to parents. */
+  remarks: text("remarks"),
   status: lifecycle("status").notNull().default("ACTIVE"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -209,6 +220,7 @@ export const students = pgTable("students", {
   uniqueIndex("students_admission_number_uq").on(t.schoolId, sql`lower(${t.admissionNumber})`),
   check("students_name_len", sql`char_length(${t.fullName}) between 1 and 150`),
   check("students_admission_number_pattern", sql`${t.admissionNumber} ~ '^[A-Za-z0-9/_-]{1,40}$'`),
+  check("students_aadhaar_last4", sql`${t.aadhaarLast4} is null or ${t.aadhaarLast4} ~ '^[0-9]{4}$'`),
 ]);
 
 export const guardians = pgTable("guardians", {
@@ -217,11 +229,33 @@ export const guardians = pgTable("guardians", {
   fullName: text("full_name").notNull(),
   email: text("email"),
   phone: text("phone"),
+  altPhone: text("alt_phone"),
   occupation: text("occupation"),
+  qualification: text("qualification"),
+  aadhaarLast4: text("aadhaar_last4"),
   status: lifecycle("status").notNull().default("ACTIVE"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [check("guardians_name_len", sql`char_length(${t.fullName}) between 1 and 150`)]);
+}, (t) => [
+  check("guardians_name_len", sql`char_length(${t.fullName}) between 1 and 150`),
+  check("guardians_aadhaar_last4", sql`${t.aadhaarLast4} is null or ${t.aadhaarLast4} ~ '^[0-9]{4}$'`),
+]);
+
+/** Passport photos of students and guardians (cropped from admission forms). Kept in the DB so they survive redeploys. */
+export const photoOwner = pgEnum("photo_owner", ["STUDENT", "GUARDIAN"]);
+export const photos = pgTable("photos", {
+  id: text("id").primaryKey(),
+  schoolId: schoolId(),
+  ownerType: photoOwner("owner_type").notNull(),
+  ownerId: text("owner_id").notNull(),
+  mimeType: text("mime_type").notNull(),
+  size: integer("size").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("photos_owner_uq").on(t.ownerType, t.ownerId),
+  check("photos_size", sql`${t.size} between 1 and 2000000`),
+]);
 
 export const studentGuardians = pgTable("student_guardians", {
   schoolId: schoolId(),

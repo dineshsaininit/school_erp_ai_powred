@@ -3,17 +3,20 @@
  *   npm run db:migrate   apply migrations
  *   npm run db:seed      migrate, then load the synthetic demo school (empty database only)
  *   npm run db:reset     drop everything, migrate and seed again
+ *   npm run db:import-forms -- <dir> --replace-all-students [--rotate-demo-passwords]
+ *                        replace all students with the transcribed admission forms (see import-forms.ts)
  */
 import { rmSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { loadConfig } from "../config";
 import { openDatabase } from "./db";
+import { runImportCli } from "./import-forms";
 import { seed } from "./seed/seed";
 
 async function main() {
   const cmd = process.argv[2];
   const config = loadConfig();
-  if (!["migrate", "seed", "reset"].includes(cmd)) throw new Error("usage: cli.ts migrate|seed|reset");
+  if (!["migrate", "seed", "reset", "import-forms"].includes(cmd)) throw new Error("usage: cli.ts migrate|seed|reset|import-forms");
   if (cmd === "reset" && config.nodeEnv === "production") throw new Error("Refusing to reset a production database");
 
   if (cmd === "reset" && config.databaseUrl.startsWith("pglite:") && config.databaseUrl !== "pglite:memory") {
@@ -28,6 +31,7 @@ async function main() {
     }
     await handle.migrate();
     console.log("Migrations applied.");
+    if (cmd === "import-forms") await runImportCli(handle.db, process.argv.slice(3));
     if (cmd === "seed" || cmd === "reset") {
       const password = process.env.SEED_DEMO_PASSWORD || "Aasiom@2026";
       const t = Date.now();
