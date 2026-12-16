@@ -115,6 +115,10 @@ describe("admission form import", () => {
     expect(await names("Ashwini housewife")).toHaveLength(2);
     expect(await names("Nimshirgaon")).toEqual(["Ojas Shital Patil"]);
     expect(await names("Class 1")).toEqual(["Ojas Shital Patil"]); // "1" must not match inside phone numbers
+    expect(await names("3rd std")).toEqual(["Shivam Jagdish Chougule", "Shivanya Jagdish Chougule"]);
+    expect(await names("class 3 shivam")).toEqual(["Shivam Jagdish Chougule"]);
+    expect(await names("Class 12")).toEqual([]); // a class number is the current class, not a date or address
+    expect(await names("18")).toHaveLength(2); // a bare number still searches dates
     expect(await names("Dr. Shital")).toEqual(["Ojas Shital Patil"]);
     expect(await names("nobody-like-this")).toEqual([]);
   });
@@ -148,5 +152,41 @@ describe("admission form import", () => {
     const own = (await parent.get(`/students/${ojas}/profile`)).body;
     expect(own.sourceRef).toBeUndefined();
     expect((await parent.get("/students?q=9156957111")).body.total).toBe(0);
+  });
+
+  it("adds new forms without touching existing students, linking siblings to their existing guardians", async () => {
+    const admin = await as("admin@aasiom.in", adminPassword);
+    const ojas = (await admin.get("/students?q=Ojas")).body.items[0];
+    const more = structuredClone(bundle);
+    more.students.push(
+      { ref: "6/1", sourceRef: "6th standard.pdf, page 1", admissionNumber: "IOS-0004", currentClass: 3, fullName: "Aarav Jagdish Chougule", gender: "M",
+        dateOfBirth: "2016-01-02", address: "Chougule Mala, A/P Umalwad", city: "Umalwad", photo: "c1.jpg", guardians: [father, mother] },
+      { ref: "6/2", sourceRef: "6th standard.pdf, page 2", admissionNumber: "IOS-0005", currentClass: 6, fullName: "Gargi Shital Chougule", gender: "F",
+        dateOfBirth: "2015-06-11", address: "13th Lane, Jaysingpur", city: "Jaysingpur",
+        guardians: [{ key: "shital|9881425123", relationship: "FATHER", fullName: "Shital Kuntinath Chougule", phone: "9881425123", isPrimary: true, photo: "f.jpg" }] },
+    );
+    const r = await importAdmissionForms(handle.db, more, { mode: "add", demoPasswords: [PASSWORD], rotateDemoPasswords: false, readPhoto: (n) => photos[n] ?? null });
+    expect(r).toMatchObject({ removedStudents: 0, skippedExisting: 3, students: 2, guardians: 1, reusedGuardians: 2, enrollments: 2, photos: 2, rotated: [] });
+
+    const list = (await admin.get("/students?pageSize=50")).body;
+    expect(list.total).toBe(5);
+    const byName = Object.fromEntries(list.items.map((x: { fullName: string }) => [x.fullName, x]));
+    expect(byName["Ojas Shital Patil"].id).toBe(ojas.id); // existing record kept as it was
+    expect(byName["Shivanya Jagdish Chougule"].enrollment.rollNumber).toBe(2);
+    expect(byName["Aarav Jagdish Chougule"]).toMatchObject({ className: "Class 3 - A", enrollment: { rollNumber: 3 }, hasPhoto: true });
+    expect(byName["Gargi Shital Chougule"]).toMatchObject({ className: "Class 6 - A", enrollment: { rollNumber: 1 } });
+    expect(await (async () => (await admin.get("/students?q=9156957111")).body.total)()).toBe(3); // the new sibling shares the parents
+    // the parent login made earlier still works and still sees only Ojas
+    const parent = await as("shital.patil@example.in", "Parent-pass-2026");
+    expect((await parent.get("/students")).body.items.map((x: { fullName: string }) => x.fullName)).toEqual(["Ojas Shital Patil"]);
+
+    // running it again adds nothing; an admission number that belongs to a different form stops the import
+    const again = await importAdmissionForms(handle.db, more, { mode: "add", demoPasswords: [PASSWORD], rotateDemoPasswords: false, readPhoto: (n) => photos[n] ?? null });
+    expect(again).toMatchObject({ skippedExisting: 5, students: 0 });
+    const clash = structuredClone(more);
+    clash.students[4] = { ...clash.students[4], sourceRef: "7th standard.pdf, page 9", fullName: "Someone Else" };
+    await expect(importAdmissionForms(handle.db, clash, { mode: "add", demoPasswords: [PASSWORD], rotateDemoPasswords: false, readPhoto: () => null }))
+      .rejects.toThrow(/Admission numbers already used by other students/);
+    expect((await admin.get("/students?pageSize=1")).body.total).toBe(5);
   });
 });

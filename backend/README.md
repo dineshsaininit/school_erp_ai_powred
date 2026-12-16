@@ -76,13 +76,19 @@ the forms: students, guardians (siblings share one record), passport photos, and
 - Aadhaar numbers are stored only as their **last 4 digits**; religion and caste are never stored (SRS 3.3).
 - Each student keeps `sourceRef` (PDF and page) and `remarks` (what to check against the paper form). Staff see
   these on the profile as "Office notes"; parents and students never do.
+- **Adding more forms later** (for example the next classes): `npm run db:import-forms -- <dir> --add-new-students`.
+  Existing students and everything recorded for them are kept; only admission numbers not yet in the school are added.
+  A parent whose name and phone match an existing guardian is linked to that record (siblings across forms). New
+  students get the next roll numbers in their section. If an admission number in the bundle already belongs to a
+  different form, nothing is changed. Running it twice adds nothing the second time.
 - Stop the API first when using the embedded database (PGlite allows one process at a time).
 - Against Neon/PostgreSQL: `DATABASE_URL=<url> npm run db:import-forms -- …` (applies migrations first).
 
 Student search (`GET /students?q=`) matches every word of the query anywhere in the record: names in any order,
 admission/form number, class, date of birth (`2017-12-18` or `18/12/2017`), address/village, place of birth,
 previous school, Aadhaar last 4, and each guardian's name, phones, occupation and qualification. One- and two-digit
-words only match whole words, and best matches come first. Photos: `GET /students/:id/photo` and
+words only match whole words, and best matches come first. "Class 10", "std 6", "10th class" or "6th standard" mean
+the student's current class (combine with other words: "class 6 kothali"). Photos: `GET /students/:id/photo` and
 `GET /students/:id/guardians/:guardianId/photo`, with the same access rules as the student profile.
 
 ## Layout

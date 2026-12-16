@@ -3,8 +3,8 @@
  *   npm run db:migrate   apply migrations
  *   npm run db:seed      migrate, then load the synthetic demo school (empty database only)
  *   npm run db:reset     drop everything, migrate and seed again
- *   npm run db:import-forms -- <dir> --replace-all-students [--rotate-demo-passwords]
- *                        replace all students with the transcribed admission forms (see import-forms.ts)
+ *   npm run db:import-forms -- <dir> --replace-all-students|--add-new-students [--rotate-demo-passwords]
+ *                        load the transcribed admission forms (replace all, or add new ones; see import-forms.ts)
  */
 import { rmSync } from "node:fs";
 import { sql } from "drizzle-orm";

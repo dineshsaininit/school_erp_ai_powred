@@ -1,7 +1,14 @@
 /**
- * Replaces every student in a school with the records transcribed from paper admission forms.
+ * Loads the records transcribed from paper admission forms into a school.
  *
  *   npm run db:import-forms -- <bundle-dir> --replace-all-students [--rotate-demo-passwords] [--credentials-out <file>]
+ *   npm run db:import-forms -- <bundle-dir> --add-new-students     [--rotate-demo-passwords] [--credentials-out <file>]
+ *
+ * --add-new-students keeps every student already in the school (and their attendance, fees, marks, logins …) and
+ * only adds the bundle's students whose admission number is not in the school yet. A parent whose name and phone
+ * match an existing guardian is linked to that guardian (siblings across old and new forms). New students get the
+ * next roll numbers in their section and the next enrollment numbers. If an admission number already exists but
+ * belongs to a different form, the import stops without changing anything.
  *
  * <bundle-dir> holds students.json (format "aasiom-admission-forms/1") and photos/*.jpg.
  *
@@ -44,6 +51,8 @@ export interface ImportOptions {
   /** Passwords that must not remain usable once real data is loaded (the published demo password). */
   demoPasswords: string[];
   rotateDemoPasswords: boolean;
+  /** "replace" (default) removes all students first; "add" keeps them and adds only new admission numbers. */
+  mode?: "replace" | "add";
   /** Reads a photo by file name; null when missing. */
   readPhoto: (name: string) => Buffer | null;
 }
@@ -119,10 +128,28 @@ export async function importAdmissionForms(db: Db, bundle: FormBundle, opts: Imp
 
   const [year] = await db.select().from(T.academicYears).where(and(eq(T.academicYears.schoolId, sid), eq(T.academicYears.isCurrent, true)));
   if (!year) throw new Error("The school has no current academic year.");
+
+  const add = opts.mode === "add";
+  let incoming = bundle.students;
+  let skipped = 0;
+  if (add) {
+    const existing = await db.select({ adm: T.students.admissionNumber, src: T.students.sourceRef, name: T.students.fullName })
+      .from(T.students).where(eq(T.students.schoolId, sid));
+    const byAdm = new Map(existing.map((e) => [e.adm.toLowerCase(), e]));
+    const conflicts: string[] = [];
+    incoming = bundle.students.filter((s) => {
+      const e = byAdm.get(s.admissionNumber.toLowerCase());
+      if (!e) return true;
+      if ((e.src ?? "") !== s.sourceRef) conflicts.push(`${s.admissionNumber}: school has "${e.name}" (${e.src ?? "no form"}), bundle has "${s.fullName}" (${s.sourceRef})`);
+      return false;
+    });
+    if (conflicts.length) throw new Error(`Admission numbers already used by other students (${conflicts.length}):\n  ${conflicts.slice(0, 20).join("\n  ")}`);
+    skipped = bundle.students.length - incoming.length;
+  }
   const grades = await db.select().from(T.grades).where(and(eq(T.grades.schoolId, sid), eq(T.grades.academicYearId, year.id)));
   const sections = await db.select().from(T.sections).where(and(eq(T.sections.schoolId, sid), eq(T.sections.academicYearId, year.id)));
   const sectionOf = new Map<number, typeof T.sections.$inferSelect>();
-  for (const c of new Set(bundle.students.map((s) => s.currentClass))) {
+  for (const c of new Set(incoming.map((s) => s.currentClass))) {
     const g = grades.find((x) => new RegExp(`^(class|std\\.?|grade)\\s*${c}$`, "i").test(x.name.trim()));
     const sec = g && sections.find((x) => x.gradeId === g.id && x.name.trim().toUpperCase() === "A");
     if (!sec) throw new Error(`No section "A" for "Class ${c}" in academic year ${year.label}. Create it first.`);
@@ -131,8 +158,10 @@ export async function importAdmissionForms(db: Db, bundle: FormBundle, opts: Imp
 
   const rotated: { email: string; role: string; password: string }[] = [];
   const summary = await db.transaction(async (tx) => {
-    /* 1. remove the existing students and everything that depends on them */
-    const old = (await tx.select({ id: T.students.id }).from(T.students).where(eq(T.students.schoolId, sid))).map((r) => r.id);
+    /* 1. remove the existing students and everything that depends on them (replace mode only) */
+    const old = add ? [] : (await tx.select({ id: T.students.id }).from(T.students).where(eq(T.students.schoolId, sid))).map((r) => r.id);
+    let deactivated = 0;
+    if (!add) {
     const linkedUsers = old.length
       ? [...new Set((await tx.select({ u: T.userStudentLinks.userId }).from(T.userStudentLinks).where(eq(T.userStudentLinks.schoolId, sid))).map((r) => r.u))]
       : [];
@@ -161,7 +190,6 @@ export async function importAdmissionForms(db: Db, bundle: FormBundle, opts: Imp
     await tx.delete(T.counters).where(and(bySchool(T.counters), sql`${T.counters.key} = 'receipt' or ${T.counters.key} like 'enrollment:%'`));
 
     /* 2. accounts that only existed to see the removed students (demo parent/student) can no longer sign in */
-    let deactivated = 0;
     if (linkedUsers.length) {
       const members = await tx.select({ userId: T.schoolMemberships.userId }).from(T.schoolMemberships)
         .where(and(eq(T.schoolMemberships.schoolId, sid), inArray(T.schoolMemberships.userId, linkedUsers), inArray(T.schoolMemberships.role, ["PARENT", "STUDENT"])));
@@ -173,6 +201,7 @@ export async function importAdmissionForms(db: Db, bundle: FormBundle, opts: Imp
         deactivated = ids.length;
       }
     }
+    } // end replace-only steps
 
     /* 3. rotate any password that is still the published demo password */
     if (opts.rotateDemoPasswords) {
@@ -186,19 +215,30 @@ export async function importAdmissionForms(db: Db, bundle: FormBundle, opts: Imp
 
     /* 4. load the forms */
     const guardianId = new Map<string, string>();
+    const photoOwners = new Set<string>();
+    const existingGuardian = new Map<string, string>(); // "<name letters>|<phone>" -> id of a guardian already in the school
+    const personKey = (name: string, phone?: string | null) => (phone ? `${name.toLowerCase().replace(/[^a-z]/g, "")}|${phone.replace(/\D/g, "")}` : "");
+    if (add) {
+      // reuse a guardian already in the school when the name and phone match (a sibling on an older form)
+      const gs = await tx.select({ id: T.guardians.id, name: T.guardians.fullName, phone: T.guardians.phone }).from(T.guardians).where(eq(T.guardians.schoolId, sid));
+      for (const g of gs) if (g.phone) existingGuardian.set(personKey(g.name, g.phone), g.id);
+      const ps = await tx.select({ t: T.photos.ownerType, o: T.photos.ownerId }).from(T.photos).where(eq(T.photos.schoolId, sid));
+      for (const ph of ps) photoOwners.add(`${ph.t}:${ph.o}`);
+    }
+    let reusedGuardians = 0;
     const guardianRows: (typeof T.guardians.$inferInsert)[] = [];
     const linkRows: (typeof T.studentGuardians.$inferInsert)[] = [];
     const studentRows: (typeof T.students.$inferInsert)[] = [];
     const photoRows: (typeof T.photos.$inferInsert)[] = [];
     const missingPhotos: string[] = [];
     const addPhoto = (ownerType: "STUDENT" | "GUARDIAN", ownerId: string, name?: string | null) => {
-      if (!name || photoRows.some((p) => p.ownerType === ownerType && p.ownerId === ownerId)) return;
+      if (!name || photoOwners.has(`${ownerType}:${ownerId}`) || photoRows.some((p) => p.ownerType === ownerType && p.ownerId === ownerId)) return;
       const data = opts.readPhoto(name);
       if (!data) { missingPhotos.push(name); return; }
       photoRows.push({ id: newId("ph"), schoolId: sid, ownerType, ownerId, mimeType: "image/jpeg", size: data.length, data });
     };
     const ids = new Map<string, string>();
-    for (const s of bundle.students) {
+    for (const s of incoming) {
       const id = newId("stu");
       ids.set(s.ref, id);
       const admissionDate = s.admissionDate && ISO.test(s.admissionDate) ? s.admissionDate : year.startDate;
@@ -212,6 +252,10 @@ export async function importAdmissionForms(db: Db, bundle: FormBundle, opts: Imp
       addPhoto("STUDENT", id, s.photo);
       for (const g of s.guardians) {
         let gid = guardianId.get(g.key);
+        if (!gid && add) {
+          gid = existingGuardian.get(personKey(g.fullName.trim(), g.phone)) || undefined;
+          if (gid) { guardianId.set(g.key, gid); reusedGuardians++; }
+        }
         if (!gid) {
           gid = newId("gu");
           guardianId.set(g.key, gid);
@@ -235,39 +279,56 @@ export async function importAdmissionForms(db: Db, bundle: FormBundle, opts: Imp
     // Enrollments: section A of the class; start on the form date if that falls inside the year.
     const yy = year.label.slice(2, 4);
     let n = 0;
+    if (add) { // continue after the highest enrollment number already issued this year
+      const nums = await tx.select({ no: T.enrollments.enrollmentNumber }).from(T.enrollments).where(eq(T.enrollments.schoolId, sid));
+      for (const r of nums) { const m = new RegExp(`^EN${yy}-(\\d+)$`).exec(r.no); if (m) n = Math.max(n, Number(m[1])); }
+      const [ctr] = await tx.select().from(T.counters).where(and(eq(T.counters.schoolId, sid), eq(T.counters.key, `enrollment:${year.id}`)));
+      if (ctr) n = Math.max(n, ctr.value);
+    }
     const enrollRows: (typeof T.enrollments.$inferInsert)[] = [];
     for (const [cls, sec] of [...sectionOf.entries()].sort((a, b) => a[0] - b[0])) {
-      const inClass = bundle.students.filter((s) => s.currentClass === cls).sort((a, b) => a.fullName.localeCompare(b.fullName));
+      const inClass = incoming.filter((s) => s.currentClass === cls).sort((a, b) => a.fullName.localeCompare(b.fullName));
+      let roll0 = 0, already = 0;
+      if (add) {
+        const cur = await tx.select({ roll: T.enrollments.rollNumber }).from(T.enrollments)
+          .where(and(eq(T.enrollments.sectionId, sec.id), eq(T.enrollments.status, "ACTIVE")));
+        already = cur.length;
+        roll0 = cur.reduce((m, r) => Math.max(m, r.roll), 0);
+      }
       inClass.forEach((s, i) => {
         const start = s.admissionDate && s.admissionDate > year.startDate && s.admissionDate <= year.endDate ? s.admissionDate : year.startDate;
         enrollRows.push({
           id: newId("enr"), schoolId: sid, studentId: ids.get(s.ref)!, academicYearId: year.id, gradeId: sec.gradeId, sectionId: sec.id,
-          enrollmentNumber: `EN${yy}-${String(++n).padStart(4, "0")}`, rollNumber: i + 1, startDate: start, status: "ACTIVE",
+          enrollmentNumber: `EN${yy}-${String(++n).padStart(4, "0")}`, rollNumber: roll0 + i + 1, startDate: start, status: "ACTIVE",
         });
       });
-      if (inClass.length > sec.capacity) await tx.update(T.sections).set({ capacity: inClass.length }).where(eq(T.sections.id, sec.id));
+      if (already + inClass.length > sec.capacity) await tx.update(T.sections).set({ capacity: already + inClass.length }).where(eq(T.sections.id, sec.id));
     }
     await chunks(enrollRows, 500, (c) => tx.insert(T.enrollments).values(c));
-    await tx.insert(T.counters).values({ schoolId: sid, key: `enrollment:${year.id}`, value: n });
+    await tx.insert(T.counters).values({ schoolId: sid, key: `enrollment:${year.id}`, value: n })
+      .onConflictDoUpdate({ target: [T.counters.schoolId, T.counters.key], set: { value: n } });
 
     await tx.insert(T.auditEvents).values({
       id: newId("au"), schoolId: sid, actor: "Data import", action: "CREATE", entity: "student",
-      summary: `Replaced ${old.length} students with ${studentRows.length} from admission forms (${guardianRows.length} guardians, ${photoRows.length} photos)`
+      summary: (add
+        ? `Added ${studentRows.length} students from admission forms, kept the existing ones (${guardianRows.length} new guardians, ${reusedGuardians} existing guardians linked, ${photoRows.length} photos)`
+        : `Replaced ${old.length} students with ${studentRows.length} from admission forms (${guardianRows.length} guardians, ${photoRows.length} photos)`)
         + (rotated.length ? `; rotated ${rotated.length} demo password(s)` : "") + (deactivated ? `; deactivated ${deactivated} linked account(s)` : ""),
     });
     return {
-      removedStudents: old.length, students: studentRows.length, guardians: guardianRows.length, links: linkRows.length,
+      removedStudents: old.length, skippedExisting: skipped, reusedGuardians, students: studentRows.length, guardians: guardianRows.length, links: linkRows.length,
       photos: photoRows.length, missingPhotos, enrollments: enrollRows.length, deactivatedAccounts: deactivated,
     };
   });
   return { ...summary, rotated };
 }
 
-/** CLI entry: npm run db:import-forms -- <dir> --replace-all-students [--rotate-demo-passwords] [--credentials-out <file>] */
+/** CLI entry: npm run db:import-forms -- <dir> --replace-all-students|--add-new-students [--rotate-demo-passwords] [--credentials-out <file>] */
 export async function runImportCli(db: Db, args: string[]) {
   const dir = args.find((a) => !a.startsWith("--"));
-  if (!dir || !existsSync(join(dir, "students.json"))) throw new Error("usage: import-forms <bundle-dir> --replace-all-students [--rotate-demo-passwords] [--credentials-out <file>]");
-  if (!args.includes("--replace-all-students")) throw new Error("This replaces ALL students of the school. Add --replace-all-students to confirm.");
+  if (!dir || !existsSync(join(dir, "students.json"))) throw new Error("usage: import-forms <bundle-dir> --replace-all-students|--add-new-students [--rotate-demo-passwords] [--credentials-out <file>]");
+  const replace = args.includes("--replace-all-students"), addNew = args.includes("--add-new-students");
+  if (replace === addNew) throw new Error("Choose one: --add-new-students (keep existing students, add the new forms) or --replace-all-students (remove ALL students first).");
   const outIdx = args.indexOf("--credentials-out");
   const credOut = outIdx >= 0 ? args[outIdx + 1] : join(".data", `rotated-passwords-${new Date().toISOString().slice(0, 10)}.txt`);
   const bundle = loadBundle(dir);
@@ -275,12 +336,14 @@ export async function runImportCli(db: Db, args: string[]) {
   const r = await importAdmissionForms(db, bundle, {
     demoPasswords: demo,
     rotateDemoPasswords: args.includes("--rotate-demo-passwords"),
+    mode: addNew ? "add" : "replace",
     readPhoto: (name) => {
       const p = join(dir, "photos", name.replace(/[^\w.-]/g, ""));
       return existsSync(p) ? readFileSync(p) : null;
     },
   });
-  console.log(`Removed ${r.removedStudents} students. Loaded ${r.students} students, ${r.guardians} guardians, ${r.photos} photos, ${r.enrollments} enrollments.`);
+  if (addNew) console.log(`Kept the existing students (${r.skippedExisting} of the bundle were already loaded). Added ${r.students} students, ${r.guardians} new guardians (${r.reusedGuardians} existing guardians linked as siblings), ${r.photos} photos, ${r.enrollments} enrollments.`);
+  else console.log(`Removed ${r.removedStudents} students. Loaded ${r.students} students, ${r.guardians} guardians, ${r.photos} photos, ${r.enrollments} enrollments.`);
   if (r.deactivatedAccounts) console.log(`Deactivated ${r.deactivatedAccounts} parent/student account(s) that were linked to the removed students.`);
   if (r.missingPhotos.length) console.log(`Photos named in the bundle but not found: ${r.missingPhotos.length}`);
   if (r.rotated.length) {

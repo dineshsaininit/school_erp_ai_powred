@@ -140,10 +140,15 @@ export class StudentsService {
    */
   async search(schoolId: string, q: string, classOf: Map<string, string>) {
     const HONORIFIC = /^(dr|mr|mrs|ms|shri|smt|sou|late)\.?$/i;
+    // "Class 10", "std 6", "10th class", "6th standard" mean the student's current class, not any "10" on the form.
+    const CLASS = /(?:^|\s)(?:class|std|standard|grade)\.?\s*(\d{1,2})(?=\s|$)|(?:^|\s)(\d{1,2})(?:st|nd|rd|th)?\s+(?:class|std|standard)\.?(?=\s|$)/i;
+    const cm = CLASS.exec(q);
+    const inClass = cm ? new RegExp(`^class\\s*${Number(cm[1] ?? cm[2])}(?!\\d)`, "i") : null;
+    if (cm) q = q.slice(0, cm.index) + " " + q.slice(cm.index + cm[0].length);
     const words = q.trim().split(/\s+/).filter((w) => w && !HONORIFIC.test(w)).slice(0, 12);
     const ids = [...classOf.keys()];
     const out = new Map<string, number>();
-    if (!ids.length || !words.length) return out;
+    if (!ids.length || (!words.length && !inClass)) return out;
     const [st, gs] = await Promise.all([
       this.db.select().from(students).where(and(eq(students.schoolId, schoolId), inArray(students.id, ids))),
       this.db.select({ studentId: studentGuardians.studentId, rel: studentGuardians.relationship, g: guardians }).from(studentGuardians)
@@ -161,6 +166,7 @@ export class StudentsService {
     const tests = words.map((w) => ({ w: norm(w), flat: squash(w), word: asWord(w), short: /^\d{1,2}$/.test(w) }));
     const phrase = norm(words.join(" "));
     for (const s of st) {
+      if (inClass && !inClass.test(classOf.get(s.id) ?? "")) continue;
       const text = [s.fullName, s.admissionNumber, s.formNumber, s.dateOfBirth, dmy(s.dateOfBirth), s.address, s.city, s.placeOfBirth,
         s.previousSchool, s.motherName, s.aadhaarLast4, s.admittedClass, s.bloodGroup, classOf.get(s.id), ...(extra.get(s.id) ?? [])]
         .filter(Boolean).join(" | ");
