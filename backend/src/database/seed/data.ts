@@ -337,6 +337,9 @@ export const admissions: AdmissionApplication[] = (() => {
       guardianName: `${pick(parentM)} ${ln}`, phone: `+91 9${int(100000000, 999999999)}`,
       stage: stages[i % stages.length], source: pick(["WALK_IN","WEBSITE","WEBSITE","REFERRAL","SOCIAL"]),
       createdAt: addDays(TODAY, -int(0, 40)),
+      // SRS ADM-01 / REG-03: no screening score is seeded. RTE s.13 prohibits screening for
+      // admission, and the school has opted no stage in (see common/stages.ts).
+      score: undefined,
     };
   });
 })();

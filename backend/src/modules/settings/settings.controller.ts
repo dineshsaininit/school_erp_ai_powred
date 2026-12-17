@@ -9,7 +9,7 @@ import { Ctx, Public, type RequestCtx, RequirePermission } from "../../common/co
 import { badRequest, notFound, ZodPipe } from "../../common/errors";
 import { CountersService } from "../../common/counters.service";
 import { PERMISSIONS, ROLE_PERMISSIONS } from "../../common/permissions";
-import { screeningAllowed } from "../../common/stages";
+import { screeningAllowed, stageForGradeName } from "../../common/stages";
 import { newId, todayIn } from "../../common/util";
 import { zDate, zName } from "../../common/validation";
 import { DB, type Db } from "../../database/db";
@@ -107,7 +107,7 @@ export class SettingsController {
         referenceNo, stage: a.stage,
         // Missing age proof never rejects an application; it follows the exception path (RTE).
         ageProofStatus: b.ageProof ? "PROVIDED" : b.route === "RTE" ? "EXCEPTION_PATH" : "PENDING",
-        screeningScoreAllowed: screeningAllowed(b.gradeApplied),
+        screeningScoreAllowed: screeningAllowed(stageForGradeName(b.gradeApplied)),
       };
     });
   }
