@@ -30,10 +30,16 @@ export default function ApprovalsPage() {
 
   const decide = async (a: ApprovalRequest, d: "APPROVED" | "REJECTED") => {
     setBusy(true);
-    await api.approvals.decide(a.id, d);
-    setBusy(false); setNote("");
-    toast({ kind: d === "APPROVED" ? "success" : "info", title: d === "APPROVED" ? "Approved" : "Rejected", description: a.title });
-    list.reload(); setSel(null);
+    try {
+      await api.approvals.decide(a.id, d, note);
+      setNote("");
+      toast({ kind: d === "APPROVED" ? "success" : "info", title: d === "APPROVED" ? "Approved" : "Rejected", description: a.title });
+      list.reload(); setSel(null);
+    } catch (e) {
+      toast({ kind: "error", title: "Not saved", description: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (

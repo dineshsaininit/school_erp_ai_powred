@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/auth";
 import { ApiError, USE_MOCK } from "@/lib/api";
 import type { Role } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { SCHOOL } from "@/lib/school";
 import { Button } from "@/components/ui";
 import { Logo, LogoMark } from "@/components/layout/Logo";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
@@ -28,7 +29,9 @@ function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const [role, setRole] = useState<Role>("SCHOOL_ADMIN");
-  const [email, setEmail] = useState(ROLES[0].email);
+  // Real school: the server knows each account's role, so people only type their email and password.
+  // The role chips exist only in demo mode, where they pick a demo account.
+  const [email, setEmail] = useState(USE_MOCK ? ROLES[0].email : "");
   const [password, setPassword] = useState(USE_MOCK ? "demo1234" : "");
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -55,13 +58,15 @@ function LoginForm() {
     e.preventDefault();
     setError("");
     if (!email.includes("@")) return setError("Enter a valid email address");
-    if (password.length < 4) return setError("Password must be at least 4 characters");
+    if (!password) return setError("Enter your password");
     setLoading(true);
     // Retry while the server is waking up (network error or 5xx); wrong credentials (4xx) fail immediately.
     for (let attempt = 0; ; attempt++) {
       try {
-        await signIn(email, password, role);
-        router.replace(params.get("next") || "/dashboard");
+        await signIn(email, password, USE_MOCK ? role : undefined);
+        const next = params.get("next") ?? "";
+        // only same-site paths ("/fees"), never "//evil.example" or "https://…"
+        router.replace(/^\/(?![\/\\])/.test(next) ? next : "/dashboard");
         return;
       } catch (err) {
         const status = (err as ApiError).status;
@@ -82,10 +87,10 @@ function LoginForm() {
     <form onSubmit={submit} className="w-full max-w-[420px]">
       <div className="mb-8 lg:hidden"><Logo /></div>
       <h1 className="font-display text-3xl font-bold tracking-tight">Welcome back</h1>
-      <p className="mt-2 text-sm text-muted">Sign in to the Aasiom school portal.</p>
+      <p className="mt-2 text-sm text-muted">Sign in to the {SCHOOL.name} portal.</p>
       {params.get("expired") && <p className="mt-4 rounded-xl bg-warning-soft px-3 py-2 text-sm text-warning">Your session expired. Please sign in again.</p>}
 
-      <p className="label mt-7">I am signing in as</p>
+      {USE_MOCK && <><p className="label mt-7">I am signing in as</p>
       <div className="grid grid-cols-3 gap-2">
         {ROLES.map((r) => (
           <button suppressHydrationWarning type="button" key={r.role} onClick={() => { setRole(r.role); setEmail(r.email); }}
@@ -95,7 +100,7 @@ function LoginForm() {
             {r.label}
           </button>
         ))}
-      </div>
+      </div></>}
 
       <label className="mt-6 block">
         <span className="label">Email</span>
@@ -105,7 +110,7 @@ function LoginForm() {
         </div>
       </label>
       <label className="mt-4 block">
-        <span className="label flex justify-between"><span>Password</span><a className="normal-case tracking-normal text-primary hover:underline" href="#" onClick={(e) => e.preventDefault()}>Forgot password?</a></span>
+        <span className="label flex justify-between"><span>Password</span><a className="normal-case tracking-normal text-primary hover:underline" href="#" onClick={(e) => { e.preventDefault(); setError("Forgot your password? Ask the school office: they can set a new one for you in Settings → Users."); }}>Forgot password?</a></span>
         <div className="relative">
           <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
           <input suppressHydrationWarning className="input h-11 px-10" type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
@@ -147,8 +152,8 @@ export default function LoginPage() {
         <div className="relative flex items-center gap-3">
           <LogoMark className="h-11 w-11" />
           <div>
-            <p className="font-display text-lg font-extrabold">Aasiom</p>
-            <p className="text-xs uppercase tracking-[0.2em] text-white/60">Aasiom Education Society</p>
+            <p className="font-display text-lg font-extrabold">{SCHOOL.name}</p>
+            <p className="text-xs uppercase tracking-[0.2em] text-white/60">{SCHOOL.society}</p>
           </div>
         </div>
 
@@ -158,10 +163,10 @@ export default function LoginPage() {
           </span>
           <h2 className="mt-5 font-display text-[44px] font-extrabold leading-[1.08] tracking-tight">
             Explore. Dream. Achieve.<br />
-            <span className="bg-gradient-to-r from-sky-300 via-emerald-300 to-amber-200 bg-clip-text text-transparent">Together, at Aasiom.</span>
+            <span className="bg-gradient-to-r from-sky-300 via-emerald-300 to-amber-200 bg-clip-text text-transparent">Together, at {SCHOOL.short}.</span>
           </h2>
           <p className="mt-4 max-w-md text-[15px] leading-relaxed text-white/70">
-            One school app for Aasiom — attendance, homework, results, fees and notices for teachers, parents and students.
+            One school app for {SCHOOL.name} — attendance, homework, results, fees and notices for teachers, parents and students.
           </p>
           <ul className="mt-7 grid max-w-md grid-cols-2 gap-3 text-sm text-white/80">
             {["Student & staff records", "Live attendance & homework", "Online fee payments", "Report cards & analytics"].map((t) => (

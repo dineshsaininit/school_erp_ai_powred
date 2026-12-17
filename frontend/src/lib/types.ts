@@ -292,7 +292,7 @@ export interface LeaveRequest {
 }
 
 export interface Book { id: string; title: string; author: string; category: string; copies: number; available: number; isbn: string }
-export interface BookIssue { id: string; bookId: string; studentId: string; issuedOn: string; dueOn: string; returnedOn?: string }
+export interface BookIssue { id: string; bookId: string; studentId: string; issuedOn: string; dueOn: string; returnedOn?: string; accessionNo?: string }
 
 export interface TransportRoute {
   id: string;
@@ -307,3 +307,19 @@ export interface TransportRoute {
 }
 
 export interface Paged<T> { items: T[]; total: number; page: number; pageSize: number }
+
+/* ---------- admin writes ---------- */
+export interface StaffCreateInput {
+  staffCode: string; fullName: string; gender: "M" | "F"; joiningDate: string; canTeach?: boolean;
+  employmentType?: "PERMANENT" | "CONTRACT" | "PART_TIME" | "VISITING";
+  departmentId?: string; designationId?: string; email?: string; phone?: string; qualification?: string; experienceYears?: number;
+}
+export interface SchoolProfile { name: string; code: string; udiseCode: string; affiliationNo: string; address: string; dpoContact: string; identityComplete: boolean }
+export interface UserAccount {
+  id: string; email: string; fullName: string; role: Role; title: string; staffId?: string; studentIds: string[];
+  status: "ACTIVE" | "INACTIVE"; lastLoginAt?: string;
+}
+export interface UserCreateInput { email: string; fullName: string; password: string; role: Role; title?: string; staffId?: string; studentIds?: string[] }
+export interface ExamCreateInput { name: string; term: string; startDate: string; endDate: string; maxMarks: number; subjectIds: string[]; gradeIds: string[] }
+export interface BillInput { gradeId?: string; annualAmount: number; installments: { name: string; dueDate: string }[]; dryRun?: boolean }
+export interface BillResult { students: number; invoices: number; skipped: number; perStudent: number; perInstallment: number[] }

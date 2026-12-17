@@ -6,8 +6,8 @@ import { api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import type { AttendanceMark } from "@/lib/types";
-import { cn, fmtDate } from "@/lib/utils";
-import { Avatar, Badge, Button, Card, CardHeader, Input, PageHeader, Progress, Select, Skeleton, StatCard, Switch, Tabs } from "@/components/ui";
+import { cn, fmtDate, todayIso } from "@/lib/utils";
+import { Avatar, Badge, Button, Card, CardHeader, Input, PageHeader, Progress, Select, Skeleton, StatCard, Tabs } from "@/components/ui";
 import { Bars, Legend, S, TrendArea } from "@/components/charts";
 import { useToast } from "@/components/ui/toast";
 
@@ -49,12 +49,15 @@ function MarkAttendance() {
     return all.filter((s) => mine.has(s.id));
   }, [structure.data, me.data, user?.role]);
   const [sectionId, setSectionId] = useState("");
-  const [date, setDate] = useState("2026-11-07");
+  const [date, setDate] = useState(todayIso());
   const [marks, setMarks] = useState<Record<string, AttendanceMark>>({});
   const [q, setQ] = useState("");
-  const [notify, setNotify] = useState(true);
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (!sectionId && sections.length) setSectionId(sections[0].id); }, [sections, sectionId]);
+  useEffect(() => {
+    if (sectionId || !sections.length) return;
+    const ct = me.data?.assignments.find((a) => a.responsibility === "CLASS_TEACHER")?.sectionId;
+    setSectionId((sections.find((x) => x.id === ct && (x.strength ?? 0) > 0) ?? sections.find((x) => (x.strength ?? 0) > 0) ?? sections[0]).id);
+  }, [sections, sectionId, me.data]);
   const roster = useApi(() => (sectionId ? api.attendance.roster(sectionId, date) : Promise.resolve({ rows: [], saved: false })), [sectionId, date]);
   useEffect(() => { if (roster.data) setMarks(Object.fromEntries(roster.data.rows.map((r) => [r.studentId, r.mark]))); }, [roster.data]);
 
@@ -66,10 +69,15 @@ function MarkAttendance() {
 
   const save = async () => {
     setSaving(true);
-    await api.attendance.save(sectionId, date, marks);
-    setSaving(false);
-    toast({ kind: "success", title: "Attendance saved", description: `${counts[0].n} present · ${counts[1].n} absent${notify && counts[1].n ? ` · ${counts[1].n} parents notified by SMS` : ""}` });
-    roster.reload();
+    try {
+      await api.attendance.save(sectionId, date, marks);
+      toast({ kind: "success", title: "Attendance saved", description: `${counts[0].n} present · ${counts[1].n} absent. Parents see it in the app.` });
+      roster.reload();
+    } catch (e) {
+      toast({ kind: "error", title: "Not saved", description: (e as Error).message });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -77,17 +85,18 @@ function MarkAttendance() {
       <Card>
         <div className="flex flex-wrap items-center gap-3 border-b p-4">
           <Select value={sectionId} onChange={(e) => setSectionId(e.target.value)} className="w-full sm:w-52" aria-label="Section">
-            {sections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            {sections.map((s) => <option key={s.id} value={s.id}>{s.label} · {s.strength ?? 0} students</option>)}
           </Select>
           <div className="flex items-center gap-1">
             <Button variant="outline" size="icon" onClick={() => shiftDate(-1)} aria-label="Previous day"><ChevronLeft className="h-4 w-4" /></Button>
-            <Input type="date" value={date} max="2026-11-07" onChange={(e) => setDate(e.target.value)} className="w-44" />
-            <Button variant="outline" size="icon" onClick={() => shiftDate(1)} disabled={date >= "2026-11-07"} aria-label="Next day"><ChevronRight className="h-4 w-4" /></Button>
+            <Input type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} className="w-44" />
+            <Button variant="outline" size="icon" onClick={() => shiftDate(1)} disabled={date >= todayIso()} aria-label="Next day"><ChevronRight className="h-4 w-4" /></Button>
           </div>
           <div className="min-w-[200px] flex-1"><Input icon={<Search className="h-4 w-4" />} placeholder="Find student…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <Button variant="secondary" onClick={() => setMarks(Object.fromEntries(Object.keys(marks).map((k) => [k, "P"])))}><CheckCheck className="h-4 w-4" /> All present</Button>
         </div>
         {roster.loading && !roster.data ? <div className="grid gap-3 p-4 sm:grid-cols-2">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-16" />)}</div> : (
+          roster.data && !roster.data.rows.length ? <p className="p-10 text-center text-sm text-muted">No students in this class. Choose another class above.</p> :
           <ul className={cn("grid gap-2 p-4 sm:grid-cols-2", roster.loading && "opacity-60")}>
             {rows.map((r) => (
               <li key={r.studentId} className={cn("flex items-center gap-3 rounded-2xl border p-2.5 pl-3 transition", marks[r.studentId] === "A" && "border-danger/40 bg-danger-soft/50", marks[r.studentId] === "L" && "border-warning/40 bg-warning-soft/50")}>
@@ -95,7 +104,7 @@ function MarkAttendance() {
                 <Avatar name={r.fullName} size={34} />
                 <div className="min-w-0 flex-1">
                   <Link href={`/students/${r.studentId}`} className="block truncate text-sm font-semibold hover:text-primary">{r.fullName}</Link>
-                  <p className={cn("text-[11px]", r.rate < 75 ? "font-semibold text-danger" : "text-subtle")}>{r.rate}% overall{r.rate < 75 && " · below 75%"}</p>
+                  <p className={cn("text-[11px]", r.marked !== false && r.rate < 75 ? "font-semibold text-danger" : "text-subtle")}>{r.marked === false ? "No attendance yet" : <>{r.rate}% overall{r.rate < 75 && " · below 75%"}</>}</p>
                 </div>
                 <div className="flex gap-1" role="radiogroup" aria-label={`Attendance for ${r.fullName}`}>
                   {MARKS.map((m) => (
@@ -120,10 +129,7 @@ function MarkAttendance() {
               <div key={c.v} className="rounded-xl bg-surface-2 px-3 py-2.5"><p className="text-[11px] text-muted">{c.label}</p><p className="font-display text-xl font-bold">{c.n}</p></div>
             ))}
           </div>
-          <div className="mt-5 flex items-center justify-between rounded-xl border p-3">
-            <div className="flex items-center gap-2 text-sm"><BellRing className="h-4 w-4 text-primary" /> SMS absent parents</div>
-            <Switch checked={notify} onChange={setNotify} label="Notify parents of absent students" />
-          </div>
+          <p className="mt-5 flex items-start gap-2 rounded-xl border p-3 text-xs text-muted"><BellRing className="mt-0.5 h-4 w-4 shrink-0 text-primary" /> Parents see absences in the app. SMS alerts are not connected yet.</p>
           {roster.data?.saved && <p className="mt-3 rounded-xl bg-info-soft px-3 py-2 text-xs text-info">Attendance already recorded for this day — saving will update it.</p>}
           <Button className="mt-4 w-full" size="lg" onClick={save} loading={saving} disabled={!total}><Save className="h-4 w-4" /> Save attendance</Button>
         </Card>
@@ -192,7 +198,7 @@ function MyAttendance() {
       {!s ? <Skeleton className="h-96 rounded-2xl" /> : (
         <>
           <div className="mb-4 grid grid-cols-2 gap-4 xl:grid-cols-4">
-            <StatCard label="Overall" value={`${s.attendancePct}%`} icon={<ClipboardCheck className="h-5 w-5" />} accent={s.attendancePct >= 75 ? "success" : "danger"} hint={s.attendancePct >= 75 ? "Meets the 75% requirement" : "Below the 75% requirement"} />
+            <StatCard label="Overall" value={s.attendanceMarked === false ? "—" : `${s.attendancePct}%`} icon={<ClipboardCheck className="h-5 w-5" />} accent={s.attendanceMarked === false || s.attendancePct >= 75 ? "success" : "danger"} hint={s.attendanceMarked === false ? "Not marked yet this year" : s.attendancePct >= 75 ? "Meets the 75% requirement" : "Below the 75% requirement"} />
             <StatCard label="Present days" value={s.attendanceDays.filter((d) => d.mark === "P").length} icon={<UserCheck className="h-5 w-5" />} hint="Last 60 school days" />
             <StatCard label="Absent days" value={s.attendanceDays.filter((d) => d.mark === "A").length} icon={<UserX className="h-5 w-5" />} accent="danger" />
             <StatCard label="Late arrivals" value={s.attendanceDays.filter((d) => d.mark === "L").length} icon={<TriangleAlert className="h-5 w-5" />} accent="warning" />

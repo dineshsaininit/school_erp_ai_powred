@@ -44,7 +44,7 @@ export class AttendanceController {
     const rates = await this.students.attendanceCounts(ctx.schoolId, roster.map((r) => r.studentId));
     const markOf = new Map(saved.map((s) => [s.studentId, s.mark]));
     return {
-      rows: roster.map((r) => ({ ...r, mark: markOf.get(r.studentId) ?? "P", rate: rates.get(r.studentId) ?? 100 })),
+      rows: roster.map((r) => ({ ...r, mark: markOf.get(r.studentId) ?? "P", rate: rates.get(r.studentId) ?? 100, marked: rates.has(r.studentId) })),
       saved: saved.length > 0,
     };
   }
@@ -96,8 +96,9 @@ export class AttendanceController {
       .sort((a, b) => (lk.grade.get(a.gradeId)!.displayOrder - lk.grade.get(b.gradeId)!.displayOrder) || a.name.localeCompare(b.name))
       .map((s) => {
         const mine = active.filter((r) => r.enrollment!.sectionId === s.id);
-        const avg = mine.length ? mine.reduce((a, r) => a + r.attendancePct, 0) / mine.length : 0;
-        return { sectionId: s.id, label: lk.label(s.id), strength: mine.length, avg: round1(avg), today: todayBy.get(s.id) ?? 0, below75: mine.filter((r) => r.attendancePct < 75).length };
+        const marked = mine.filter((r) => r.attendanceMarked);
+        const avg = marked.length ? marked.reduce((a, r) => a + r.attendancePct, 0) / marked.length : 0;
+        return { sectionId: s.id, label: lk.label(s.id), strength: mine.length, marked: marked.length, avg: round1(avg), today: todayBy.get(s.id) ?? 0, below75: marked.filter((r) => r.attendancePct < 75).length };
       });
     const below75 = active.filter((r) => r.attendancePct < 75).sort((a, b) => a.attendancePct - b.attendancePct);
     return { daily, bySection, below75 };

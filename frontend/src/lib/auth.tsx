@@ -11,7 +11,7 @@ import { api, USE_MOCK } from "./api";
 interface AuthState {
   user: SessionUser | null;
   ready: boolean;
-  signIn: (email: string, password: string, role: Role) => Promise<SessionUser>;
+  signIn: (email: string, password: string, role?: Role) => Promise<SessionUser>;
   signOut: () => void;
   switchRole: (role: Role) => Promise<void>;
 }
@@ -33,7 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(u);
     try { u ? localStorage.setItem(KEY, JSON.stringify(u)) : localStorage.removeItem(KEY); } catch { /* ignore */ }
   };
-  const signIn = useCallback(async (email: string, password: string, role: Role) => {
+  const signIn = useCallback(async (email: string, password: string, role?: Role) => {
     const u = await api.auth.signIn(email, password, role);
     persist(u);
     return u;

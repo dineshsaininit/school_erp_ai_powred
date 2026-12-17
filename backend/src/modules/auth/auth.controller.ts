@@ -11,6 +11,7 @@ const SignIn = z.object({
   password: z.string().min(1).max(200),
   role: z.enum(["SCHOOL_ADMIN", "PRINCIPAL", "TEACHER", "ACCOUNTANT", "STAFF", "PARENT", "STUDENT"]).optional(),
 }).strict();
+const ChangePassword = z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(1).max(200) }).strict();
 
 @Controller("auth")
 export class AuthController {
@@ -33,6 +34,14 @@ export class AuthController {
   @Get("me")
   me(@Ctx() ctx: RequestCtx) {
     return this.auth.toSessionUser(ctx);
+  }
+
+  /** Change your own password (any role). */
+  @RequireSession()
+  @Post("password")
+  @HttpCode(204)
+  async changePassword(@Ctx() ctx: RequestCtx, @Body(new ZodPipe(ChangePassword)) b: z.infer<typeof ChangePassword>) {
+    await this.auth.changePassword(ctx, b.currentPassword, b.newPassword);
   }
 
   @RequireSession()

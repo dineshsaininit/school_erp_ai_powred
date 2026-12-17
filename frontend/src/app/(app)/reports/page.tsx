@@ -4,10 +4,22 @@ import { BadgePercent, BarChart3, BookOpenCheck, CalendarCheck2, ClipboardList, 
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
-import { cn, compactMoney, downloadCsv } from "@/lib/utils";
+import { cn, compactMoney, downloadCsv, todayIso } from "@/lib/utils";
 import { Badge, Card, CardHeader, PageHeader, Segmented, Skeleton } from "@/components/ui";
 import { Bars, Donut, Legend, S } from "@/components/charts";
 import { useToast } from "@/components/ui/toast";
+
+const foundational = (g: string) => { const n = g.toLowerCase(); if (/nursery|kg|kindergarten/.test(n)) return true; const m = n.match(/(\d+)/); return !!m && Number(m[1]) <= 2; };
+type Structure = Awaited<ReturnType<typeof api.academics.structure>>;
+type ExamRow = Awaited<ReturnType<typeof api.exams.list>>[number];
+/** The most recent exam with results (published first, else open for marks). */
+const latestExam = (l: ExamRow[]) => [...l].reverse().find((e) => e.status === "PUBLISHED") ?? [...l].reverse().find((e) => e.status === "MARKS_ENTRY");
+/** Classes that take marks (Class 3 upward) and have students, highest class first. */
+const marksSections = (st: Structure) => {
+  const g = new Map(st.grades.map((x) => [x.id, x]));
+  return st.sections.filter((x) => (x.strength ?? 0) > 0 && !foundational(g.get(x.gradeId)?.name ?? x.label))
+    .sort((a, b) => (g.get(b.gradeId)?.displayOrder ?? 0) - (g.get(a.gradeId)?.displayOrder ?? 0) || a.label.localeCompare(b.label));
+};
 
 type Rep = { id: string; title: string; desc: string; icon: typeof Users; tone: string; roles?: string[]; run: () => Promise<Record<string, unknown>[]> };
 
@@ -17,7 +29,17 @@ const REPORTS: Rep[] = [
   { id: "fee", title: "Fee collection report", desc: "Receipts with mode and collector", icon: IndianRupee, tone: "bg-primary-soft text-primary", run: async () => (await api.fees.payments({ pageSize: 10000 })).items.map((p) => ({ receipt: p.receiptNo, date: p.date, student: p.studentName, class: p.className, amount: p.amount, mode: p.mode })) },
   { id: "pending", title: "Year-wise pending fees", desc: "Outstanding balance per installment", icon: Wallet, tone: "bg-warning-soft text-warning", run: async () => (await api.fees.invoices({ pageSize: 10000 })).items.filter((i) => i.balance > 0).map((i) => ({ adm: i.admissionNumber, student: i.studentName, class: i.className, installment: i.installment, due: i.dueDate, balance: i.balance, status: i.status })) },
   { id: "conc", title: "Concession report", desc: "Concessions granted by student", icon: BadgePercent, tone: "bg-violet-500/10 text-violet-600 dark:text-violet-300", run: async () => (await api.fees.invoices({ pageSize: 10000 })).items.filter((i) => i.concession > 0).map((i) => ({ student: i.studentName, class: i.className, installment: i.installment, concession: i.concession })) },
-  { id: "marks", title: "Class-wise marks", desc: "First Terminal merit list (10-A)", icon: BookOpenCheck, tone: "bg-info-soft text-info", run: async () => (await api.exams.results("ex-2", "sec-12-A")).rows.map((r) => ({ rank: r.rank, roll: r.rollNumber, name: r.fullName, total: r.total, max: r.max, percent: r.pct })) },
+  { id: "marks", title: "Class-wise marks", desc: "Latest exam merit list for every class", icon: BookOpenCheck, tone: "bg-info-soft text-info", run: async () => {
+    const [exams, st] = await Promise.all([api.exams.list(), api.academics.structure()]);
+    const ex = latestExam(exams);
+    if (!ex) return [];
+    const out: Record<string, unknown>[] = [];
+    for (const sec of marksSections(st)) {
+      const r = await api.exams.results(ex.id, sec.id).catch(() => null);
+      r?.rows.filter((x) => Object.values(x.bySub).some((v) => v != null)).forEach((x) => out.push({ exam: ex.name, class: sec.label, rank: x.rank, roll: x.rollNumber, name: x.fullName, total: x.total, max: x.max, percent: x.pct }));
+    }
+    return out;
+  } },
   { id: "roll", title: "Students roll call / register", desc: "Complete student register", icon: Users, tone: "bg-success-soft text-success", run: async () => (await api.students.list({ pageSize: 10000 })).items.map((s) => ({ adm: s.admissionNumber, name: s.fullName, class: s.className, roll: s.enrollment?.rollNumber, gender: s.gender, dob: s.dateOfBirth, category: s.category, guardian: s.primaryGuardian?.name, phone: s.primaryGuardian?.phone })) },
   { id: "salary", title: "Salary report", desc: "Monthly gross by staff member", icon: FileSpreadsheet, tone: "bg-primary-soft text-primary", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT"], run: async () => (await api.staff.list()).map((s) => ({ code: s.staffCode, name: s.fullName, designation: s.designation, department: s.department, type: s.employmentType, monthly_gross: s.monthlySalary })) },
 ];
@@ -30,14 +52,26 @@ export default function ReportsPage() {
   const dash = useApi(() => api.dashboard.summary());
   const fees = useApi(() => api.fees.summary());
   const att = useApi(() => api.attendance.overview());
-  const res = useApi(() => api.exams.results("ex-2", "sec-12-A"));
+  const exs = useApi(() => api.exams.list());
+  const st = useApi(() => api.academics.structure());
+  const exam = exs.data ? latestExam(exs.data) : undefined;
+  const sec = st.data ? marksSections(st.data)[0] : undefined;
+  const res = useApi(() => (exam && sec ? api.exams.results(exam.id, sec.id).catch(() => null) : Promise.resolve(null)), [exam?.id, sec?.id]);
+  const resReady = exs.data && st.data && !res.loading;
+  const hasMarks = !!res.data?.rows.some((x) => Object.values(x.bySub).some((v) => v != null));
 
   const run = async (r: Rep) => {
     setBusy(r.id);
-    const rows = await r.run();
-    downloadCsv(`${r.id}-report-2026-11-07.csv`, rows);
-    setBusy(null);
-    toast({ kind: "success", title: `${r.title} downloaded`, description: `${rows.length.toLocaleString("en-IN")} rows · CSV (opens in Excel)` });
+    try {
+      const rows = await r.run();
+      if (!rows.length) { toast({ kind: "info", title: `${r.title}: nothing to download yet`, description: "There is no data for this report yet." }); return; }
+      downloadCsv(`${r.id}-report-${todayIso()}.csv`, rows);
+      toast({ kind: "success", title: `${r.title} downloaded`, description: `${rows.length.toLocaleString("en-IN")} rows · CSV (opens in Excel)` });
+    } catch (e) {
+      toast({ kind: "error", title: "Could not make the report", description: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
   };
 
   return (
@@ -80,26 +114,26 @@ export default function ReportsPage() {
           <div className="mt-4 grid gap-4 xl:grid-cols-2">
             <Card>
               <CardHeader title="Fee collection rate by class" subtitle="% of billed amount collected" />
-              <div className="px-3 pb-4 pt-2">{fees.data ? <Bars data={fees.data.byGrade.map((g) => ({ grade: g.grade, rate: +((100 * g.collected) / g.billed).toFixed(1) }))} x="grade" series={[{ key: "rate", label: "Collected", color: S(3) }]} format={(v) => `${v}%`} height={250} /> : <Skeleton className="h-64" />}</div>
+              <div className="px-3 pb-4 pt-2">{fees.data && !fees.data.billed ? <p className="grid h-[250px] place-items-center text-sm text-muted">No fees billed yet.</p> : fees.data ? <Bars data={fees.data.byGrade.filter((g) => g.billed > 0).map((g) => ({ grade: g.grade, rate: +((100 * g.collected) / g.billed).toFixed(1) }))} x="grade" series={[{ key: "rate", label: "Collected", color: S(3) }]} format={(v) => `${v}%`} height={250} /> : <Skeleton className="h-64" />}</div>
             </Card>
             <Card>
-              <CardHeader title="Attendance by section" subtitle="Year-to-date average, all sections" />
-              <div className="px-3 pb-4 pt-2">{att.data ? <Bars data={att.data.bySection.map((s) => ({ s: s.label.replace("Class ", "").replace(" - ", ""), avg: s.avg }))} x="s" series={[{ key: "avg", label: "Average", color: S(1) }]} format={(v) => `${v}%`} height={250} /> : <Skeleton className="h-64" />}</div>
+              <CardHeader title="Attendance by section" subtitle="Year-to-date average of classes where attendance is marked" />
+              <div className="px-3 pb-4 pt-2">{att.data && !att.data.bySection.some((s) => s.marked !== 0 && s.strength > 0) ? <p className="grid h-[250px] place-items-center text-sm text-muted">No attendance marked yet.</p> : att.data ? <Bars data={att.data.bySection.filter((s) => s.marked !== 0 && s.strength > 0).map((s) => ({ s: s.label.replace("Class ", "").replace(" - ", ""), avg: s.avg }))} x="s" series={[{ key: "avg", label: "Average", color: S(1) }]} format={(v) => `${v}%`} height={250} /> : <Skeleton className="h-64" />}</div>
             </Card>
           </div>
           <div className="mt-4 grid gap-4 xl:grid-cols-3">
             <Card className="xl:col-span-2">
-              <CardHeader title="Class 10-A · First Terminal" subtitle="Subject-wise average %" action={<Badge tone="primary">Board class</Badge>} />
-              <div className="px-3 pb-4 pt-2">{res.data ? <Bars data={res.data.subjectAvg} x="subject" series={[{ key: "avg", label: "Average", color: S(7) }]} format={(v) => `${v}%`} height={240} barSize={36} /> : <Skeleton className="h-60" />}</div>
+              <CardHeader title={exam && sec ? `${sec.label} · ${exam.name}` : "Latest exam results"} subtitle="Subject-wise average %" action={sec && /\b10\b/.test(sec.label) ? <Badge tone="primary">Board class</Badge> : undefined} />
+              <div className="px-3 pb-4 pt-2">{resReady && !hasMarks ? <p className="grid h-[240px] place-items-center text-sm text-muted">No exam marks yet.</p> : res.data ? <Bars data={res.data.subjectAvg} x="subject" series={[{ key: "avg", label: "Average", color: S(7) }]} format={(v) => `${v}%`} height={240} barSize={36} /> : <Skeleton className="h-60" />}</div>
             </Card>
             <Card className="p-5">
               <h3 className="font-display font-semibold">Key indicators</h3>
               <ul className="mt-4 space-y-3">
                 {[
-                  [BarChart3, "Student–teacher ratio", dash.data ? `${Math.round(dash.data.students / dash.data.teachers)} : 1` : "…"],
-                  [IndianRupee, "Avg. fee per student", fees.data && dash.data ? compactMoney(Math.round(fees.data.billed / dash.data.students)) : "…"],
+                  [BarChart3, "Student–teacher ratio", dash.data ? (dash.data.teachers ? `${Math.round(dash.data.students / dash.data.teachers)} : 1` : "—") : "…"],
+                  [IndianRupee, "Avg. fee per student", fees.data && dash.data ? (fees.data.billed && dash.data.students ? compactMoney(Math.round(fees.data.billed / dash.data.students)) : "—") : "…"],
                   [CalendarCheck2, "Students below 75%", att.data ? att.data.below75.length : "…"],
-                  [Wallet, "Digital payment share", fees.data ? `${Math.round((100 * fees.data.modes.filter((m) => !["CASH", "CHEQUE"].includes(m.mode)).reduce((a, m) => a + m.amount, 0)) / fees.data.collected)}%` : "…"],
+                  [Wallet, "Digital payment share", fees.data ? (fees.data.collected ? `${Math.round((100 * fees.data.modes.filter((m) => !["CASH", "CHEQUE"].includes(m.mode)).reduce((a, m) => a + m.amount, 0)) / fees.data.collected)}%` : "—") : "…"],
                 ].map(([I, k, v]) => { const Icon = I as typeof Users; return (
                   <li key={k as string} className="flex items-center gap-3 rounded-xl bg-surface-2 p-3"><Icon className="h-5 w-5 text-primary" /><span className="flex-1 text-sm text-muted">{k as string}</span><b className="font-display">{v as string}</b></li>
                 ); })}

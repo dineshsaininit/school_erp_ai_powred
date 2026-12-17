@@ -38,7 +38,7 @@ export const NAV: NavGroup[] = [
     { href: "/transport", label: "Transport", icon: Bus, roles: [...MGMT, "STAFF", "PARENT"] },
   ]},
   { label: "Insights & Admin", items: [
-    { href: "/communication", label: "Notices & Messages", icon: Megaphone, roles: ALL },
+    { href: "/communication", label: "Notices", icon: Megaphone, roles: ALL },
     { href: "/ai", label: "AI Assistant", icon: Sparkles, roles: ALL },
     { href: "/reports", label: "Reports & Analytics", icon: BarChart3, roles: [...MGMT, "ACCOUNTANT"] },
     { href: "/settings", label: "Settings", icon: Settings, roles: ["SCHOOL_ADMIN"] },

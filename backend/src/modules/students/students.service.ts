@@ -64,8 +64,8 @@ export class StudentsService {
       this.db.select({ studentId: studentGuardians.studentId, relationship: studentGuardians.relationship, isPrimary: studentGuardians.isPrimary, name: guardians.fullName, phone: guardians.phone })
         .from(studentGuardians).innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
         .where(and(eq(studentGuardians.schoolId, schoolId), eq(studentGuardians.status, "ACTIVE"), byIds(studentGuardians.studentId))),
-      this.db.select({ studentId: feeInvoices.studentId, due: sql<string>`sum(greatest(0, ${feeInvoices.amount} - ${feeInvoices.concession} - ${feeInvoices.paid}))` })
-        .from(feeInvoices).where(and(eq(feeInvoices.schoolId, schoolId), lte(feeInvoices.dueDate, today), byIds(feeInvoices.studentId))).groupBy(feeInvoices.studentId),
+      this.db.select({ studentId: feeInvoices.studentId, due: sql<string>`coalesce(sum(greatest(0, ${feeInvoices.amount} - ${feeInvoices.concession} - ${feeInvoices.paid})) filter (where ${feeInvoices.dueDate} <= ${today}), 0)` })
+        .from(feeInvoices).where(and(eq(feeInvoices.schoolId, schoolId), byIds(feeInvoices.studentId))).groupBy(feeInvoices.studentId),
       this.attendanceCounts(schoolId, only),
       this.lookups.load(schoolId),
       this.db.select({ id: photos.ownerId }).from(photos).where(and(eq(photos.schoolId, schoolId), eq(photos.ownerType, "STUDENT"), byIds(photos.ownerId))),
@@ -80,7 +80,12 @@ export class StudentsService {
     for (const l of links) if (l.isPrimary || !guardianOf.has(l.studentId)) guardianOf.set(l.studentId, l);
     const dueOf = new Map(dues.map((d) => [d.studentId, Number(d.due)]));
 
-    return st.map((s) => {
+    const order = (sid?: string) => { const sec = sid ? lk.section.get(sid) : undefined; return sec ? (lk.grade.get(sec.gradeId)?.displayOrder ?? 999) * 100 + (sec.name.charCodeAt(0) || 0) : 1e9; };
+    const sorted = [...st].sort((a, b) => {
+      const ea = enrollmentOf.get(a.id), eb = enrollmentOf.get(b.id);
+      return order(ea?.sectionId) - order(eb?.sectionId) || (ea?.rollNumber ?? 1e9) - (eb?.rollNumber ?? 1e9) || a.fullName.localeCompare(b.fullName);
+    });
+    return sorted.map((s) => {
       const e = enrollmentOf.get(s.id);
       const sec = e ? lk.section.get(e.sectionId) : undefined;
       const g = guardianOf.get(s.id);
@@ -92,7 +97,11 @@ export class StudentsService {
         sectionName: sec?.name ?? "—",
         primaryGuardian: g ? { name: g.name, phone: g.phone ?? undefined, relationship: g.relationship } : undefined,
         attendancePct: att.get(s.id) ?? 100,
+        /** false until attendance has been marked for the student this year (attendancePct is then a placeholder 100) */
+        attendanceMarked: att.has(s.id),
         feeDue: dueOf.get(s.id) ?? 0,
+        /** false until any fee installment exists for the student */
+        feeBilled: dueOf.has(s.id),
         hasPhoto: withPhoto.has(s.id),
       };
     });

@@ -3,7 +3,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AuditService } from "../../common/audit.service";
 import { Ctx, type RequestCtx, RequirePermission } from "../../common/context";
-import { badRequest, forbidden, notFound, ZodPipe } from "../../common/errors";
+import { badRequest, conflict, forbidden, notFound, ZodPipe } from "../../common/errors";
 import { LookupsService } from "../../common/lookups.service";
 import { can } from "../../common/permissions";
 import { newId } from "../../common/util";
@@ -31,6 +31,7 @@ const LeaveCreate = z.object({ staffId: zId.optional(), from: zDate, to: zDate, 
 const TaQuery = z.object({ staffId: zOpt(zId), sectionId: zOpt(zId) });
 const TaCreate = z.object({ staffId: zId, sectionId: zId, subjectId: zId.optional(), responsibility: z.enum(["CLASS_TEACHER", "SUBJECT_TEACHER"]) }).strict();
 const TaPatch = z.object({ status: zLifecycle }).strict();
+const LeaveDecision = z.object({ decision: z.enum(["APPROVED", "REJECTED"]), note: z.string().trim().max(500).optional() }).strict();
 
 @Controller()
 export class StaffController {
@@ -77,9 +78,28 @@ export class StaffController {
   @RequirePermission("leaves:read")
   @Get("staff/leaves")
   async leaves(@Ctx() ctx: RequestCtx) {
-    const rows = await this.db.select({ l: leaveRequests, staffName: staff.fullName }).from(leaveRequests)
-      .innerJoin(staff, eq(staff.id, leaveRequests.staffId)).where(eq(leaveRequests.schoolId, ctx.schoolId)).orderBy(desc(leaveRequests.fromDate));
-    return rows.map(({ l, staffName }) => ({ ...leaveOut(l), staffName }));
+    const rows = await this.db.select({ l: leaveRequests, staffName: staff.fullName, approvalId: approvals.id }).from(leaveRequests)
+      .innerJoin(staff, eq(staff.id, leaveRequests.staffId))
+      .leftJoin(approvals, and(eq(approvals.schoolId, leaveRequests.schoolId), eq(approvals.refType, "leave_request"), eq(approvals.refId, leaveRequests.id)))
+      .where(eq(leaveRequests.schoolId, ctx.schoolId)).orderBy(desc(leaveRequests.fromDate));
+    // approvalId: decide the leave through POST /approvals/:approvalId/decision (keeps the approval and the leave in step)
+    return rows.map(({ l, staffName, approvalId }) => ({ ...leaveOut(l), staffName, ...(approvalId ? { approvalId } : {}) }));
+  }
+
+  /** Approve or reject a pending leave. Its LEAVE approval (if any) follows in the same transaction. */
+  @RequirePermission("approvals:decide")
+  @Post("staff/leaves/:id/decision")
+  async decideLeave(@Ctx() ctx: RequestCtx, @Param("id") id: string, @Body(new ZodPipe(LeaveDecision)) b: z.infer<typeof LeaveDecision>) {
+    return this.db.transaction(async (tx) => {
+      const [l] = await tx.select().from(leaveRequests).where(and(eq(leaveRequests.id, id), eq(leaveRequests.schoolId, ctx.schoolId))).for("update");
+      if (!l) throw notFound("Leave request");
+      if (l.status !== "PENDING") throw conflict(`This leave was already ${l.status.toLowerCase()}`);
+      const [u] = await tx.update(leaveRequests).set({ status: b.decision }).where(eq(leaveRequests.id, id)).returning();
+      await tx.update(approvals).set({ status: b.decision, decidedBy: ctx.userId, decidedAt: new Date(), note: b.note ?? null })
+        .where(and(eq(approvals.schoolId, ctx.schoolId), eq(approvals.refType, "leave_request"), eq(approvals.refId, id), eq(approvals.status, "PENDING")));
+      await this.audit.record(tx, ctx, b.decision === "APPROVED" ? "APPROVE" : "REJECT", "leave_request", id, `${b.decision === "APPROVED" ? "Approved" : "Rejected"} leave ${id}`);
+      return leaveOut(u);
+    });
   }
 
   /** Staff apply for leave; this also opens a LEAVE approval for the principal. */

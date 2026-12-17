@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Download, Filter, LayoutGrid, List, Phone, Plus, Search, Upload, UserPlus, X } from "lucide-react";
 import { api, photoUrl, type StudentRow } from "@/lib/api";
-import { useApi, useDebounced } from "@/lib/hooks";
+import { useApi, useDebounced, useAcademicYear } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import type { GuardianRelationship } from "@/lib/types";
 import { ageFrom, cn, downloadCsv, money } from "@/lib/utils";
@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/toast";
 const PAGE = 20;
 
 export default function StudentsPage() {
+  const ay = useAcademicYear();
   const router = useRouter();
   const { user } = useAuth();
   const canWrite = user?.role === "SCHOOL_ADMIN" || user?.role === "STAFF";
@@ -43,7 +44,7 @@ export default function StudentsPage() {
 
   return (
     <>
-      <PageHeader title="Students" subtitle={`${list.data?.total.toLocaleString("en-IN") ?? "…"} students · AY 2026-27`}
+      <PageHeader title="Students" subtitle={`${list.data?.total.toLocaleString("en-IN") ?? "…"} students${ay ? ` · AY ${ay}` : ""}`}
         actions={<>
           <Button variant="outline" onClick={exportCsv}><Download className="h-4 w-4" /> Export</Button>
           {canWrite && <Button variant="outline"><Upload className="h-4 w-4" /> Import</Button>}
@@ -109,8 +110,8 @@ export default function StudentsPage() {
                       </td>
                       <td><p className="font-medium">{r.className}</p><p className="text-xs text-subtle">Roll {r.enrollment?.rollNumber}</p></td>
                       <td><p>{r.primaryGuardian?.name}</p><p className="flex items-center gap-1 text-xs text-subtle"><Phone className="h-3 w-3" />{r.primaryGuardian?.phone}</p></td>
-                      <td className="w-36"><div className="flex items-center gap-2"><Progress value={r.attendancePct} tone={r.attendancePct < 75 ? "danger" : r.attendancePct < 85 ? "warning" : "success"} className="h-1.5" /><span className="w-10 text-xs font-semibold tabular-nums">{Math.round(r.attendancePct)}%</span></div></td>
-                      <td className={cn("font-semibold tabular-nums", r.feeDue > 0 ? "text-danger" : "text-success")}>{r.feeDue ? money(r.feeDue) : "Cleared"}</td>
+                      <td className="w-36">{r.attendanceMarked === false ? <span className="text-xs text-subtle">Not marked yet</span> : <div className="flex items-center gap-2"><Progress value={r.attendancePct} tone={r.attendancePct < 75 ? "danger" : r.attendancePct < 85 ? "warning" : "success"} className="h-1.5" /><span className="w-10 text-xs font-semibold tabular-nums">{Math.round(r.attendancePct)}%</span></div>}</td>
+                      <td className={cn("font-semibold tabular-nums", r.feeBilled === false ? "text-subtle" : r.feeDue > 0 ? "text-danger" : "text-success")}>{r.feeBilled === false ? <span className="text-xs font-normal">Not billed</span> : r.feeDue ? money(r.feeDue) : "Nothing due"}</td>
                       <td><Badge tone={r.status === "ACTIVE" ? "success" : "neutral"} dot>{r.status === "ACTIVE" ? "Active" : "Inactive"}</Badge></td>
                     </tr>
                   ))}
@@ -147,13 +148,14 @@ function StudentCard({ r }: { r: StudentRow }) {
       <p className="text-xs text-subtle">{r.admissionNumber}</p>
       <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
         <div className="rounded-xl bg-surface-2 px-3 py-2"><p className="text-subtle">Class</p><p className="font-semibold">{r.className}</p></div>
-        <div className="rounded-xl bg-surface-2 px-3 py-2"><p className="text-subtle">Attendance</p><p className="font-semibold">{Math.round(r.attendancePct)}%</p></div>
+        <div className="rounded-xl bg-surface-2 px-3 py-2"><p className="text-subtle">Attendance</p><p className="font-semibold">{r.attendanceMarked === false ? "—" : `${Math.round(r.attendancePct)}%`}</p></div>
       </div>
     </Link>
   );
 }
 
 function AddStudentModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {
+  const ay = useAcademicYear();
   const toast = useToast();
   const structure = useApi(() => api.academics.structure());
   const [step, setStep] = useState(0);
@@ -216,7 +218,7 @@ function AddStudentModal({ open, onClose, onCreated }: { open: boolean; onClose:
       )}
       {step === 1 && (
         <div className="grid gap-4">
-          <Field label="Academic year"><Input value="2026-27 (current)" disabled /></Field>
+          <Field label="Academic year"><Input value={ay ? `${ay} (current)` : "Current year"} disabled /></Field>
           <Field label="Class & section" error={err.sectionId}>
             <Select value={f.sectionId} onChange={set("sectionId")}>
               <option value="">Select…</option>

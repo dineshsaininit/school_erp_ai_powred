@@ -173,7 +173,9 @@ describe("SRS v2.1: settings and public admissions", () => {
     const admin = await as("admin@aasiom.in"), teacher = await as("rakesh.joshi@aasiom.in");
     expect((await admin.get("/settings/school")).body.identityComplete).toBe(false);
     expect((await admin.post("/settings/masters/category", { value: "Test" })).status).toBe(201);
-    expect((await teacher.get("/settings/school")).status).toBe(403);
+    // Every role may read the school's name and address (certificates, report cards); only settings:write may change it.
+    expect((await teacher.get("/settings/school")).status).toBe(200);
+    expect((await teacher.put("/settings/school", { address: "Somewhere else, Jaysingpur" })).status).toBe(403);
     expect((await admin.put("/settings/school", { udiseCode: "123", affiliationNo: "1", address: "x" })).status).toBe(400);
     const good = await admin.put("/settings/school", { udiseCode: "27250000001", affiliationNo: "1130123", address: "Main Road, Jaysingpur, Maharashtra 416101" });
     expect(good.body.identityComplete).toBe(true);

@@ -5,11 +5,11 @@ import { checkFile, FileDrop, fmtSize, HomeworkFilesDrawer, uploadFiles } from "
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
-import { cn, fmtDate, relativeDays } from "@/lib/utils";
+import { addDaysIso, cn, fmtDate, relativeDays, todayIso } from "@/lib/utils";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Progress, Segmented, Select, Skeleton, Textarea } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
 
-const TODAY = "2026-11-07";
+const TODAY = todayIso();
 
 export default function HomeworkPage() {
   const { user } = useAuth();
@@ -49,7 +49,7 @@ export default function HomeworkPage() {
         : !rows.length ? <Card><EmptyState icon={<NotebookPen className="h-6 w-6" />} title="No homework here" description="Nothing matches this filter." /></Card> : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {rows.map((h) => {
-            const overdue = h.dueDate < TODAY, soon = !overdue && h.dueDate <= "2026-11-09";
+            const overdue = h.dueDate < TODAY, soon = !overdue && h.dueDate <= addDaysIso(TODAY, 2);
             const isDone = done.has(h.id);
             return (
               <Card key={h.id} hover className="flex flex-col p-5">
@@ -88,23 +88,24 @@ export default function HomeworkPage() {
         mode={family ? "submit" : filesFor && canAttach(filesFor) ? "attach" : "view"} studentId={studentId} closed={!!filesFor && filesFor.dueDate < TODAY}
         onChanged={() => { list.reload(); if (family && filesFor) setDone((d) => new Set(d).add(filesFor.id)); }} />
       <AssignModal open={open} onClose={() => setOpen(false)} sections={structure.data?.sections.filter((s) => role !== "TEACHER" || mySections.has(s.id)) ?? []} subjects={structure.data?.subjects ?? []}
-        onSaved={() => { setOpen(false); list.reload(); toast({ kind: "success", title: "Homework assigned", description: "Students and parents have been notified." }); }} staffId={user!.linkedIds?.[0] ?? "st-001"} />
+        onSaved={() => { setOpen(false); list.reload(); toast({ kind: "success", title: "Homework assigned", description: "Students and parents see it in the app." }); }} staffId={user!.linkedIds?.[0] ?? ""} />
     </>
   );
 }
 
 function AssignModal({ open, onClose, sections, subjects, onSaved, staffId }: { open: boolean; onClose: () => void; sections: { id: string; label: string }[]; subjects: { id: string; name: string }[]; onSaved: () => void; staffId: string }) {
-  const [f, setF] = useState({ sectionId: "", subjectId: "sub-MAT", title: "", description: "", dueDate: "2026-11-20" });
+  const [f, setF] = useState({ sectionId: "", subjectId: "", title: "", description: "", dueDate: addDaysIso(todayIso(), 2) });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
   const [files, setFiles] = useState<File[]>([]);
-  useEffect(() => { if (open) { setF((x) => ({ ...x, sectionId: sections[0]?.id ?? "", title: "", description: "" })); setFiles([]); setErr(""); } }, [open, sections]);
+  useEffect(() => { if (open) { setF((x) => ({ ...x, sectionId: sections[0]?.id ?? "", subjectId: subjects.some((y) => y.id === x.subjectId) ? x.subjectId : subjects[0]?.id ?? "", title: "", description: "", dueDate: addDaysIso(todayIso(), 2) })); setFiles([]); setErr(""); } }, [open, sections, subjects]);
   const addFiles = (list: File[]) => { const bad = list.map(checkFile).find(Boolean); if (bad) return setErr(bad); setErr(""); setFiles((x) => [...x, ...list]); };
   const save = async () => {
+    if (!f.sectionId || !f.subjectId) return setErr("Choose the class and subject");
     if (!f.title.trim()) return setErr("Give the homework a title");
     setSaving(true);
     try {
-      const hw = await api.homework.create({ ...f, assignedBy: staffId });
+      const hw = await api.homework.create({ ...f, assignedBy: staffId || (undefined as unknown as string) });
       if (files.length) await uploadFiles(hw.id, files);
       setErr(""); onSaved();
     } catch (e) {

@@ -39,3 +39,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     </Ctx.Provider>
   );
 }
+
+/**
+ * Runs a save and reports the real outcome: the success toast appears only after the server accepted the change,
+ * and a failure shows the server's reason. Returns true when it saved.
+ */
+export function useAction() {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(async (fn: () => Promise<unknown>, ok?: { title: string; description?: string }) => {
+    setBusy(true);
+    try {
+      await fn();
+      if (ok) toast({ kind: "success", ...ok });
+      return true;
+    } catch (e) {
+      toast({ kind: "error", title: "Not saved", description: (e as Error).message || "Please try again." });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [toast]);
+  return { run, busy };
+}

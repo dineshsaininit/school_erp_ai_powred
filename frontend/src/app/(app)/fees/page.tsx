@@ -1,18 +1,19 @@
 "use client";
 import { useEffect, useState } from "react";
 import {
-  BadgeIndianRupee, Banknote, BellRing, CheckCircle2, CreditCard, Download, Landmark, Printer, Receipt, Search, ShieldCheck, Smartphone, TriangleAlert, Wallet,
+  BadgeIndianRupee, Banknote, CheckCircle2, CreditCard, Download, Landmark, Printer, Receipt, Search, Smartphone, TriangleAlert, Wallet,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { useApi, useDebounced } from "@/lib/hooks";
+import { useApi, useDebounced, useAcademicYear } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
-import type { FeeInvoice, Payment } from "@/lib/types";
-import { cn, compactMoney, downloadCsv, fmtDate, money } from "@/lib/utils";
+import type { BillResult, FeeComponent, FeeInvoice, Payment } from "@/lib/types";
+import { addDaysIso, cn, compactMoney, downloadCsv, fmtDate, money, todayIso } from "@/lib/utils";
 import { Avatar, Badge, Button, Card, CardHeader, Field, Input, Modal, PageHeader, Pagination, Select, Skeleton, StatCard, TableSkeleton, Tabs } from "@/components/ui";
 import { Bars, Donut, Legend, S } from "@/components/charts";
 import { FeeStatusBadge } from "@/components/ui/domain";
 import { LogoMark } from "@/components/layout/Logo";
-import { useToast } from "@/components/ui/toast";
+import { SCHOOL } from "@/lib/school";
+import { useAction, useToast } from "@/components/ui/toast";
 
 type Inv = FeeInvoice & { studentName: string; admissionNumber: string; className: string; balance: number };
 type Pay = Payment & { studentName?: string; admissionNumber?: string; className?: string };
@@ -23,12 +24,13 @@ export default function FeesPage() {
 }
 
 function OfficeFees() {
+  const ay = useAcademicYear();
   const [tab, setTab] = useState<"overview" | "dues" | "receipts" | "structure">("overview");
   const [collect, setCollect] = useState<Inv | null>(null);
   const [receipt, setReceipt] = useState<Pay | null>(null);
   return (
     <>
-      <PageHeader title="Fee Management" subtitle="Collections, dues, concessions and receipts · AY 2026-27"
+      <PageHeader title="Fee Management" subtitle={`Collections, dues, concessions and receipts${ay ? ` · AY ${ay}` : ""}`}
         actions={<Button onClick={() => setTab("dues")}><BadgeIndianRupee className="h-4 w-4" /> Collect fee</Button>} />
       <Tabs className="mb-5" value={tab} onChange={setTab} items={[{ value: "overview", label: "Overview" }, { value: "dues", label: "Dues & collection" }, { value: "receipts", label: "Receipts" }, { value: "structure", label: "Fee structure" }]} />
       {tab === "overview" && <FeeOverview />}
@@ -45,11 +47,19 @@ function FeeOverview() {
   const f = useApi(() => api.fees.summary());
   const d = f.data;
   if (!d) return <Skeleton className="h-96 rounded-2xl" />;
+  if (!d.billed) return (
+    <Card className="p-10 text-center">
+      <Receipt className="mx-auto h-10 w-10 text-subtle" />
+      <p className="mt-3 font-display text-lg font-semibold">No fees billed yet</p>
+      <p className="mx-auto mt-1 max-w-md text-sm text-muted">Set your fee amounts and bill the students in the <b>Fee structure</b> tab. Collections and dues appear here after that.</p>
+    </Card>
+  );
+  const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) : 0);
   return (
     <>
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard label="Total billed" value={compactMoney(d.billed)} icon={<Receipt className="h-5 w-5" />} hint="After concessions" />
-        <StatCard label="Collected" value={compactMoney(d.collected)} icon={<Wallet className="h-5 w-5" />} accent="success" delta={8.6} hint={`${Math.round((100 * d.collected) / d.billed)}% of billed`} />
+        <StatCard label="Collected" value={compactMoney(d.collected)} icon={<Wallet className="h-5 w-5" />} accent="success" hint={`${pct(d.collected, d.billed)}% of billed`} />
         <StatCard label="Overdue" value={compactMoney(d.overdue)} icon={<TriangleAlert className="h-5 w-5" />} accent="danger" hint={`${d.defaulters} students with overdue installments`} />
         <StatCard label="Concessions given" value={compactMoney(d.concessions)} icon={<BadgeIndianRupee className="h-5 w-5" />} accent="violet" />
       </div>
@@ -61,13 +71,13 @@ function FeeOverview() {
         <Card>
           <CardHeader title="Payment modes" />
           <div className="p-5">
-            <Donut height={200} format={money} data={d.modes.map((m, i) => ({ name: m.mode.replace("_", " "), value: m.amount, color: S(i + 1) }))} center={<div><p className="text-[11px] text-muted">Digital</p><p className="font-display text-xl font-bold">{Math.round((100 * d.modes.filter((m) => m.mode !== "CASH" && m.mode !== "CHEQUE").reduce((a, m) => a + m.amount, 0)) / d.collected)}%</p></div>} />
+            <Donut height={200} format={money} data={d.modes.map((m, i) => ({ name: m.mode.replace("_", " "), value: m.amount, color: S(i + 1) }))} center={<div><p className="text-[11px] text-muted">Digital</p><p className="font-display text-xl font-bold">{pct(d.modes.filter((m) => m.mode !== "CASH" && m.mode !== "CHEQUE").reduce((a, m) => a + m.amount, 0), d.collected)}%</p></div>} />
             <Legend className="mt-4 justify-center" items={d.modes.map((m, i) => ({ label: m.mode.replace("_", " "), color: S(i + 1) }))} />
           </div>
         </Card>
       </div>
       <Card className="mt-4">
-        <CardHeader title="Monthly collection" subtitle="June – November 2026" />
+        <CardHeader title="Monthly collection" subtitle="This academic year" />
         <div className="px-3 pb-4 pt-2"><Bars data={d.months} x="month" series={[{ key: "collected", label: "Collected", color: S(1) }]} format={compactMoney} barSize={44} height={240} /></div>
       </Card>
     </>
@@ -75,7 +85,6 @@ function FeeOverview() {
 }
 
 function Dues({ onCollect }: { onCollect: (i: Inv) => void }) {
-  const toast = useToast();
   const [status, setStatus] = useState<"" | FeeInvoice["status"]>("OVERDUE");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
@@ -87,7 +96,7 @@ function Dues({ onCollect }: { onCollect: (i: Inv) => void }) {
       <div className="flex flex-col gap-3 border-b p-4 sm:flex-row">
         <div className="flex-1"><Input icon={<Search className="h-4 w-4" />} placeholder="Search student or admission no…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="sm:w-44" aria-label="Status"><option value="">All statuses</option><option value="OVERDUE">Overdue</option><option value="PENDING">Pending</option><option value="PARTIAL">Partial</option><option value="PAID">Paid</option></Select>
-        <Button variant="outline" onClick={() => toast({ kind: "success", title: "Reminders queued", description: "SMS + WhatsApp reminders will go to guardians of the listed students." })}><BellRing className="h-4 w-4" /> Send reminders</Button>
+        <Button variant="outline" disabled={!list.data?.items.length} onClick={() => list.data && downloadCsv(`fee-dues-${todayIso()}.csv`, list.data.items.map((x) => ({ student: x.studentName, admission: x.admissionNumber, class: x.className, installment: x.installment, due: x.dueDate, balance: x.balance, status: x.status })))}><Download className="h-4 w-4" /> Download list</Button>
       </div>
       {!list.data ? <TableSkeleton /> : (
         <div className={cn("overflow-x-auto", list.loading && "opacity-60")}><table className="table-base">
@@ -135,28 +144,101 @@ function Receipts({ onOpen }: { onOpen: (p: Pay) => void }) {
 
 function Structure() {
   const c = useApi(() => api.fees.components());
+  const { run, busy } = useAction();
+  const [edit, setEdit] = useState<FeeComponent | "new" | null>(null);
+  const [f, setF] = useState({ name: "", amount: "", frequency: "ANNUAL" as FeeComponent["frequency"], optional: false });
+  const open = (x: FeeComponent | "new") => { setEdit(x); setF(x === "new" ? { name: "", amount: "", frequency: "ANNUAL", optional: false } : { name: x.name, amount: String(x.amount), frequency: x.frequency, optional: x.optional }); };
+  const amt = Number(f.amount);
+  const ok = f.name.trim().length > 0 && f.amount !== "" && Number.isInteger(amt) && amt >= 0;
+  const save = async () => {
+    const body = { name: f.name.trim(), amount: amt, frequency: f.frequency, optional: f.optional };
+    if (await run(() => (edit === "new" ? api.admin.addFeeComponent(body) : api.admin.editFeeComponent((edit as FeeComponent).id, body)), { title: "Fee item saved" })) { setEdit(null); c.reload(); }
+  };
+  const annual = (c.data ?? []).filter((x) => !x.optional && x.frequency !== "ONE_TIME").reduce((a, x) => a + x.amount * (x.frequency === "TERM" ? 3 : 1), 0);
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <Card className="lg:col-span-2">
-        <CardHeader title="Fee components" subtitle="Applied per student per academic year" />
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+      <Card>
+        <CardHeader title="Fee items" subtitle="Your list of fee heads (for reference and receipts)" action={<Button size="sm" onClick={() => open("new")}>Add item</Button>} />
         <div className="overflow-x-auto p-2"><table className="table-base">
-          <thead><tr><th>Component</th><th>Frequency</th><th>Type</th><th className="text-right">Amount</th></tr></thead>
-          <tbody>{c.data?.map((x) => <tr key={x.id}><td className="font-medium">{x.name}</td><td><Badge tone="info">{x.frequency.replace("_", " ").toLowerCase()}</Badge></td><td>{x.optional ? <Badge tone="warning">Optional</Badge> : <Badge>Mandatory</Badge>}</td><td className="text-right font-semibold tabular-nums">{money(x.amount)}</td></tr>)}</tbody>
+          <thead><tr><th>Item</th><th>How often</th><th>Type</th><th className="text-right">Amount</th><th /></tr></thead>
+          <tbody>
+            {c.data?.map((x) => <tr key={x.id}><td className="font-medium">{x.name}</td><td><Badge tone="info">{{ ANNUAL: "yearly", TERM: "per term", ONE_TIME: "one time" }[x.frequency]}</Badge></td><td>{x.optional ? <Badge tone="warning">Optional</Badge> : <Badge>Everyone</Badge>}</td><td className="text-right font-semibold tabular-nums">{money(x.amount)}</td><td className="text-right"><Button size="sm" variant="ghost" onClick={() => open(x)}>Edit</Button></td></tr>)}
+            {c.data && !c.data.length && <tr><td colSpan={5} className="py-8 text-center text-muted">No fee items yet. Add tuition, exam fee, etc.</td></tr>}
+          </tbody>
         </table></div>
+        {annual > 0 && <p className="border-t px-5 py-3 text-sm text-muted">Yearly fee for every student from these items: <b className="text-fg">{money(annual)}</b> (optional and one-time items not counted)</p>}
       </Card>
-      <Card className="p-5">
-        <h3 className="font-display font-semibold">Installment plan</h3>
-        <ol className="mt-4 space-y-3">
-          {[["Installment 1", "30 Jun 2026", "⅓ of annual fee"], ["Installment 2", "30 Sep 2026", "⅓ of annual fee"], ["Installment 3", "31 Dec 2026", "⅓ of annual fee"]].map(([n, d, a], i) => (
-            <li key={n} className="flex items-center gap-3 rounded-xl border p-3"><span className="grid h-8 w-8 place-items-center rounded-full bg-primary-soft text-sm font-bold text-primary">{i + 1}</span><div><p className="text-sm font-semibold">{n}</p><p className="text-xs text-muted">Due {d} · {a}</p></div></li>
-          ))}
-        </ol>
-        <p className="mt-4 rounded-xl bg-warning-soft px-3 py-2 text-xs text-warning">Late fee and concession thresholds await school policy approval.</p>
-      </Card>
+      <BillStudents suggested={annual} />
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit === "new" ? "Add fee item" : "Edit fee item"}
+        footer={<><Button variant="outline" onClick={() => setEdit(null)}>Cancel</Button><Button loading={busy} disabled={!ok} onClick={save}>Save</Button></>}>
+        <div className="grid gap-4">
+          <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Tuition fee" /></Field>
+          <Field label="Amount (₹)"><Input inputMode="numeric" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/\D/g, "") })} /></Field>
+          <Field label="How often"><Select value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value as FeeComponent["frequency"] })}><option value="ANNUAL">Once a year</option><option value="TERM">Every term</option><option value="ONE_TIME">One time (e.g. admission)</option></Select></Field>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.optional} onChange={(e) => setF({ ...f, optional: e.target.checked })} /> Optional (only some students pay it, e.g. bus fee)</label>
+        </div>
+      </Modal>
     </div>
   );
 }
 
+function BillStudents({ suggested }: { suggested: number }) {
+  const st = useApi(() => api.academics.structure());
+  const { run, busy } = useAction();
+  const toast = useToast();
+  const year = st.data?.years.find((y) => y.isCurrent) ?? st.data?.years.find((y) => y.status === "ACTIVE");
+  const grades = (st.data?.grades ?? []).filter((g) => !year || g.academicYearId === year.id).sort((a, b) => a.displayOrder - b.displayOrder);
+  const strength = (gid: string) => (st.data?.sections ?? []).filter((s) => s.gradeId === gid).reduce((a, s) => a + (s.strength ?? 0), 0);
+  const [gradeId, setGradeId] = useState("");
+  const [amount, setAmount] = useState("");
+  const y0 = Number(todayIso().slice(0, 4));
+  const [inst, setInst] = useState([{ name: "Installment 1", dueDate: addDaysIso(todayIso(), 15) }, { name: "Installment 2", dueDate: `${y0 + 1}-01-31` }]);
+  const [preview, setPreview] = useState<BillResult | null>(null);
+  useEffect(() => { if (!amount && suggested) setAmount(String(suggested)); }, [suggested, amount]);
+  useEffect(() => setPreview(null), [gradeId, amount, inst]);
+  const amt = Number(amount);
+  const names = inst.map((i) => i.name.trim().toLowerCase());
+  const problem = !amount || !(amt > 0) ? "Enter the yearly fee per student" : inst.some((i) => !i.name.trim() || !i.dueDate) ? "Fill every installment name and date" : new Set(names).size !== names.length ? "Installment names must be different" : "";
+  const body = { gradeId: gradeId || undefined, annualAmount: amt, installments: inst.map((i) => ({ name: i.name.trim(), dueDate: i.dueDate })) };
+  return (
+    <Card className="p-5">
+      <h3 className="font-display font-semibold">Bill students</h3>
+      <p className="mt-1 text-sm text-muted">Creates fee installments for every active student. Students who already have an installment with the same name are skipped, so it is safe to run again.</p>
+      <div className="mt-4 grid gap-3">
+        <Field label="Class"><Select value={gradeId} onChange={(e) => setGradeId(e.target.value)}>
+          <option value="">All classes</option>
+          {grades.map((g) => <option key={g.id} value={g.id}>{g.name} · {strength(g.id)} students</option>)}
+        </Select></Field>
+        <Field label="Yearly fee per student (₹)" hint={suggested ? `From fee items: ${money(suggested)}` : undefined}><Input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} placeholder="e.g. 24000" /></Field>
+        <div>
+          <p className="mb-1.5 text-sm font-medium">Installments</p>
+          <div className="space-y-2">
+            {inst.map((x, k) => (
+              <div key={k} className="flex gap-2">
+                <Input aria-label={`Installment ${k + 1} name`} value={x.name} onChange={(e) => setInst(inst.map((y, j) => (j === k ? { ...y, name: e.target.value } : y)))} />
+                <Input aria-label={`Installment ${k + 1} due date`} type="date" value={x.dueDate} onChange={(e) => setInst(inst.map((y, j) => (j === k ? { ...y, dueDate: e.target.value } : y)))} className="w-40" />
+                {inst.length > 1 && <Button variant="ghost" size="sm" aria-label="Remove installment" onClick={() => setInst(inst.filter((_, j) => j !== k))}>✕</Button>}
+              </div>
+            ))}
+          </div>
+          {inst.length < 12 && <Button className="mt-2" variant="ghost" size="sm" onClick={() => setInst([...inst, { name: `Installment ${inst.length + 1}`, dueDate: inst[inst.length - 1]?.dueDate ?? todayIso() }])}>+ Add installment</Button>}
+        </div>
+        {problem && amount && <p className="text-xs text-danger">{problem}</p>}
+        {preview && (
+          <div className="rounded-xl bg-surface-2 p-3 text-sm">
+            {preview.invoices ? <>This will create <b>{preview.invoices}</b> installments for <b>{preview.students}</b> students ({preview.perInstallment.map((v) => money(v)).join(" + ")} each).</> : <>Nothing new to bill: every student already has these installments.</>}
+            {preview.skipped > 0 && <> {preview.skipped} already billed will be skipped.</>}
+          </div>
+        )}
+        <div className="flex gap-2">
+          <Button variant="outline" className="flex-1" loading={busy && !preview} disabled={!!problem} onClick={async () => { let r: BillResult | undefined; if (await run(async () => { r = await api.admin.billStudents({ ...body, dryRun: true }); })) setPreview(r!); }}>Check first</Button>
+          <Button className="flex-1" loading={busy && !!preview} disabled={!!problem || !preview || !preview.invoices}
+            onClick={async () => { let r: BillResult | undefined; if (await run(async () => { r = await api.admin.billStudents(body); })) { setPreview(null); toast({ kind: "success", title: "Bills created", description: `${r!.invoices} installments for ${r!.students} students. See them under Dues & collection.` }); } }}>Create bills</Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
 function CollectModal({ inv, onClose, onDone }: { inv: Inv | null; onClose: () => void; onDone: (p: Pay) => void }) {
   const toast = useToast();
   const [amount, setAmount] = useState("");
@@ -168,10 +250,15 @@ function CollectModal({ inv, onClose, onDone }: { inv: Inv | null; onClose: () =
   const submit = async () => {
     if (invalid || !inv) return;
     setSaving(true);
-    const p = await api.fees.collect({ invoiceId: inv.id, amount: n, mode });
-    setSaving(false);
-    toast({ kind: "success", title: `${money(n)} received`, description: `Receipt ${p.receiptNo} generated` });
-    onDone({ ...p, studentName: inv.studentName, admissionNumber: inv.admissionNumber, className: inv.className });
+    try {
+      const p = await api.fees.collect({ invoiceId: inv.id, amount: n, mode });
+      toast({ kind: "success", title: `${money(n)} received`, description: `Receipt ${p.receiptNo} generated` });
+      onDone({ ...p, studentName: inv.studentName, admissionNumber: inv.admissionNumber, className: inv.className });
+    } catch (e) {
+      toast({ kind: "error", title: "Not saved", description: (e as Error).message });
+    } finally {
+      setSaving(false);
+    }
   };
   const modes: [Payment["mode"], string, typeof Smartphone][] = [["UPI", "UPI", Smartphone], ["CASH", "Cash", Banknote], ["CARD", "Card", CreditCard], ["NET_BANKING", "Net banking", Landmark], ["CHEQUE", "Cheque", Receipt]];
   return (
@@ -189,7 +276,6 @@ function CollectModal({ inv, onClose, onDone }: { inv: Inv | null; onClose: () =
               {modes.map(([v, l, I]) => <button key={v} type="button" onClick={() => setMode(v)} className={cn("flex flex-col items-center gap-1 rounded-xl border px-2 py-3 text-xs font-semibold transition", mode === v ? "border-primary bg-primary-soft text-primary" : "text-muted hover:border-primary/40")}><I className="h-5 w-5" />{l}</button>)}
             </div>
           </div>
-          {mode !== "CASH" && <Field label={mode === "CHEQUE" ? "Cheque number" : "Transaction reference"}><Input placeholder={mode === "UPI" ? "UPI ref. no." : "Reference"} /></Field>}
         </div>
       )}
     </Modal>
@@ -197,13 +283,14 @@ function CollectModal({ inv, onClose, onDone }: { inv: Inv | null; onClose: () =
 }
 
 function ReceiptModal({ p, onClose }: { p: Pay | null; onClose: () => void }) {
+  const sch = useApi(() => api.admin.school());
   return (
     <Modal open={!!p} onClose={onClose} title="Fee receipt" size="lg" footer={<><Button variant="outline" onClick={onClose}>Close</Button><Button onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button></>}>
       {p && (
         <div className="print-area rounded-2xl border p-6">
           <div className="flex items-center gap-3 border-b pb-4">
             <LogoMark className="h-12 w-12" />
-            <div className="flex-1"><p className="font-display font-extrabold">Aasiom</p><p className="text-xs text-muted">Aasiom Education Society · School Campus, Main Road, Your City, Your State 000000</p></div>
+            <div className="flex-1"><p className="font-display font-extrabold">{sch.data?.name ?? SCHOOL.name}</p><p className="text-xs text-muted">{[SCHOOL.society, sch.data?.address || SCHOOL.address].filter(Boolean).join(" · ")}</p></div>
             <div className="text-right"><p className="text-[10px] uppercase tracking-widest text-subtle">Receipt</p><p className="font-mono text-sm font-bold">{p.receiptNo}</p></div>
           </div>
           <div className="grid grid-cols-2 gap-3 py-4 text-sm">
@@ -220,67 +307,45 @@ function ReceiptModal({ p, onClose }: { p: Pay | null; onClose: () => void }) {
 /* ---------------- Parent view ---------------- */
 function ParentFees() {
   const { user } = useAuth();
-  const toast = useToast();
-  const kids = user!.linkedIds!;
+  const kids = user!.linkedIds ?? [];
   const data = useApi(() => Promise.all(kids.map((id) => api.students.get(id))), [kids.join()]);
-  const [pay, setPay] = useState<{ inv: FeeInvoice; name: string } | null>(null);
-  const [step, setStep] = useState<"choose" | "processing" | "done">("choose");
   const [receipt, setReceipt] = useState<Pay | null>(null);
-  const total = data.data?.reduce((a, s) => a + s.invoices.reduce((x, i) => x + Math.max(0, i.amount - i.concession - i.paid), 0), 0) ?? 0;
-
-  const doPay = async () => {
-    if (!pay) return;
-    setStep("processing");
-    const bal = pay.inv.amount - pay.inv.concession - pay.inv.paid;
-    const p = await api.fees.collect({ invoiceId: pay.inv.id, amount: bal, mode: "UPI" });
-    setStep("done");
-    toast({ kind: "success", title: "Payment successful", description: `${money(bal)} paid · ${p.receiptNo}` });
-    data.reload();
-  };
+  const all = data.data?.flatMap((s) => s.invoices) ?? [];
+  const total = all.reduce((a, i) => a + Math.max(0, i.amount - i.concession - i.paid), 0);
+  const next = all.filter((i) => i.amount - i.concession - i.paid > 0).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
 
   return (
     <>
-      <PageHeader title="Fees & payments" subtitle="Pay securely online and download receipts" />
+      <PageHeader title="Fees & receipts" subtitle="See what is due and download receipts" />
       <div className="relative mb-5 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0e1d3a] to-[#3b5bdb] p-6 text-white">
         <div className="grid-bg absolute inset-0 opacity-50" />
         <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div><p className="text-sm text-white/70">Total outstanding</p><p className="font-display text-4xl font-bold">{money(total)}</p><p className="mt-1 text-xs text-white/60">Next due: Installment 3 · 31 Dec 2026</p></div>
-          <p className="flex items-center gap-2 text-xs text-white/70"><ShieldCheck className="h-4 w-4 text-emerald-300" /> Payments secured by the school’s payment gateway</p>
+          <div><p className="text-sm text-white/70">Total outstanding</p><p className="font-display text-4xl font-bold">{data.data ? money(total) : "…"}</p>
+            <p className="mt-1 text-xs text-white/60">{!data.data ? "" : next ? `Next due: ${next.installment} · ${fmtDate(next.dueDate)}` : all.length ? "Nothing due right now" : "No fees billed yet"}</p></div>
+          <p className="flex max-w-xs items-center gap-2 text-xs text-white/80"><Landmark className="h-4 w-4 shrink-0 text-emerald-300" /> Please pay at the school office (cash, cheque or UPI). Your receipt appears here once the office records it.</p>
         </div>
       </div>
       {!data.data ? <Skeleton className="h-80 rounded-2xl" /> : data.data.map((s) => (
         <Card key={s.id} className="mb-4">
           <CardHeader title={s.fullName} subtitle={`${s.className} · ${s.admissionNumber}`} icon={<Avatar name={s.fullName} size={36} />} />
+          {!s.invoices.length ? <p className="p-5 text-sm text-muted">No fees billed for {s.fullName.split(" ")[0]} yet.</p> : (
           <div className="grid gap-3 p-5 md:grid-cols-3">
             {s.invoices.map((i) => {
               const bal = i.amount - i.concession - i.paid;
+              const p = s.payments.filter((x) => x.invoiceId === i.id).at(-1);
               return (
                 <div key={i.id} className={cn("rounded-2xl border p-4", i.status === "OVERDUE" && "border-danger/40 bg-danger-soft/40")}>
                   <div className="flex items-center justify-between"><p className="font-semibold">{i.installment}</p><FeeStatusBadge s={i.status} /></div>
                   <p className="text-xs text-muted">Due {fmtDate(i.dueDate)}</p>
                   <p className="mt-3 font-display text-2xl font-bold">{money(bal > 0 ? bal : i.paid)}</p>
-                  <p className="text-xs text-subtle">{bal > 0 ? "to pay" : "paid"}{i.concession ? ` · concession ${money(i.concession)}` : ""}</p>
-                  {bal > 0 ? <Button className="mt-3 w-full" size="sm" onClick={() => { setPay({ inv: i, name: s.fullName }); setStep("choose"); }}>Pay now</Button>
-                    : <Button className="mt-3 w-full" size="sm" variant="outline" onClick={() => { const p = s.payments.find((x) => x.invoiceId === i.id); if (p) setReceipt({ ...p, studentName: s.fullName, admissionNumber: s.admissionNumber, className: s.className }); }}><Download className="h-4 w-4" /> Receipt</Button>}
+                  <p className="text-xs text-subtle">{bal > 0 ? (i.paid ? `left to pay · ${money(i.paid)} paid` : "to pay at the office") : "paid"}{i.concession ? ` · concession ${money(i.concession)}` : ""}</p>
+                  {p && <Button className="mt-3 w-full" size="sm" variant="outline" onClick={() => setReceipt({ ...p, studentName: s.fullName, admissionNumber: s.admissionNumber, className: s.className })}><Download className="h-4 w-4" /> Receipt {p.receiptNo}</Button>}
                 </div>
               );
             })}
-          </div>
+          </div>)}
         </Card>
       ))}
-      <Modal open={!!pay} onClose={() => setPay(null)} title={step === "done" ? "Payment successful" : "Pay fees online"} subtitle={pay ? `${pay.name} · ${pay.inv.installment}` : ""}
-        footer={step === "choose" ? <><Button variant="outline" onClick={() => setPay(null)}>Cancel</Button><Button onClick={doPay}>Pay {pay && money(pay.inv.amount - pay.inv.concession - pay.inv.paid)}</Button></> : step === "done" ? <Button onClick={() => setPay(null)}>Done</Button> : undefined}>
-        {step === "choose" && (
-          <div className="space-y-2">
-            {[["UPI (GPay, PhonePe, Paytm)", Smartphone], ["Debit / credit card", CreditCard], ["Net banking", Landmark]].map(([l, I], k) => {
-              const Icon = I as typeof Smartphone;
-              return <label key={k} className="flex cursor-pointer items-center gap-3 rounded-xl border p-4 has-[:checked]:border-primary has-[:checked]:bg-primary-soft"><input type="radio" name="pm" defaultChecked={k === 0} className="accent-[rgb(var(--primary))]" /><Icon className="h-5 w-5 text-primary" /><span className="text-sm font-medium">{l as string}</span></label>;
-            })}
-          </div>
-        )}
-        {step === "processing" && <div className="flex flex-col items-center py-10"><div className="h-12 w-12 animate-spin rounded-full border-4 border-primary/20 border-t-primary" /><p className="mt-4 text-sm text-muted">Waiting for payment confirmation…</p></div>}
-        {step === "done" && <div className="flex flex-col items-center py-8 text-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-success-soft text-success"><CheckCircle2 className="h-9 w-9" /></span><p className="mt-4 font-display text-xl font-bold">Thank you!</p><p className="text-sm text-muted">The receipt has been emailed and is available on this page.</p></div>}
-      </Modal>
       <ReceiptModal p={receipt} onClose={() => setReceipt(null)} />
     </>
   );

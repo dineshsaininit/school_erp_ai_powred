@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Inject, Param, Patch, Post, Query } from "@nestjs/common";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { AuditService } from "../../common/audit.service";
@@ -9,16 +9,25 @@ import { LookupsService } from "../../common/lookups.service";
 import { can } from "../../common/permissions";
 import { ScopeService } from "../../common/scope.service";
 import { newId, pageOf, sum, todayIn } from "../../common/util";
-import { zId, zOpt, zPage } from "../../common/validation";
+import { zDate, zId, zOpt, zPage } from "../../common/validation";
 import { DB, type Db } from "../../database/db";
-import { academicYears, enrollments, feeComponents, feeInvoices, payments, students } from "../../database/schema";
+import { academicYears, enrollments, feeComponents, feeInvoices, grades, payments, students } from "../../database/schema";
 import { invoiceOut, invoiceStatus, paymentOut } from "../students/students.service";
 
 const zMode = z.enum(["CASH", "UPI", "CARD", "CHEQUE", "NET_BANKING"]);
 const InvoiceQuery = z.object({ status: zOpt(z.enum(["PAID", "PARTIAL", "PENDING", "OVERDUE"])), q: zOpt(z.string().max(100)), studentId: zOpt(zId), ...zPage });
 const PaymentQuery = z.object({ studentId: zOpt(zId), ...zPage });
 const Collect = z.object({ invoiceId: zId, amount: z.number().int().positive().max(10_000_000), mode: zMode }).strict();
-const ONLINE = new Set(["UPI", "CARD", "NET_BANKING"]);
+const zFreq = z.enum(["ANNUAL", "TERM", "ONE_TIME"]);
+const ComponentCreate = z.object({ name: z.string().trim().min(1).max(80), amount: z.number().int().min(0).max(10_000_000), frequency: zFreq, optional: z.boolean().optional() }).strict();
+const ComponentPatch = ComponentCreate.partial().strict();
+const Generate = z.object({
+  gradeId: zOpt(zId),
+  /** Total fee per student for the year; split equally across the installments (remainder on the first). */
+  annualAmount: z.number().int().positive().max(10_000_000),
+  installments: z.array(z.object({ name: z.string().trim().min(1).max(40), dueDate: zDate })).min(1).max(12),
+  dryRun: z.boolean().optional(),
+}).strict().refine((g) => new Set(g.installments.map((i) => i.name.toLowerCase())).size === g.installments.length, "Installment names must be different");
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 @Controller("fees")
@@ -125,6 +134,68 @@ export class FeesController {
     return rows.map(({ schoolId: _s, ...c }) => c);
   }
 
+  @RequirePermission("fees:bill")
+  @Post("components")
+  async addComponent(@Ctx() ctx: RequestCtx, @Body(new ZodPipe(ComponentCreate)) b: z.infer<typeof ComponentCreate>) {
+    return this.db.transaction(async (tx) => {
+      const [c] = await tx.insert(feeComponents).values({ id: newId("fc"), schoolId: ctx.schoolId, name: b.name, amount: b.amount, frequency: b.frequency, optional: !!b.optional }).returning();
+      await this.audit.record(tx, ctx, "CREATE", "fee_component", c.id, `Added fee component ${c.name} (₹${c.amount.toLocaleString("en-IN")})`);
+      const { schoolId: _s, ...out } = c;
+      return out;
+    });
+  }
+
+  @RequirePermission("fees:bill")
+  @Patch("components/:id")
+  async editComponent(@Ctx() ctx: RequestCtx, @Param("id") id: string, @Body(new ZodPipe(ComponentPatch)) b: z.infer<typeof ComponentPatch>) {
+    return this.db.transaction(async (tx) => {
+      const [c] = await tx.update(feeComponents).set(b).where(and(eq(feeComponents.id, id), eq(feeComponents.schoolId, ctx.schoolId))).returning();
+      if (!c) throw notFound("Fee component");
+      await this.audit.record(tx, ctx, "UPDATE", "fee_component", id, `Updated fee component ${c.name} (₹${c.amount.toLocaleString("en-IN")})`);
+      const { schoolId: _s, ...out } = c;
+      return out;
+    });
+  }
+
+  /**
+   * Bills the students of the current academic year (one class, or all): one invoice per installment.
+   * A student who already has an invoice with the same installment name is skipped for that installment,
+   * so running it again never bills anyone twice. dryRun returns the counts without creating anything.
+   */
+  @RequirePermission("fees:bill")
+  @Post("invoices/generate")
+  async generate(@Ctx() ctx: RequestCtx, @Body(new ZodPipe(Generate)) b: z.infer<typeof Generate>) {
+    const [year] = await this.db.select().from(academicYears).where(and(eq(academicYears.schoolId, ctx.schoolId), eq(academicYears.isCurrent, true)));
+    if (!year) throw badRequest("Set a current academic year first");
+    const today = todayIn();
+    const n = b.installments.length;
+    const base = Math.floor(b.annualAmount / n);
+    const amounts = b.installments.map((_, i) => base + (i === 0 ? b.annualAmount - base * n : 0));
+    return this.db.transaction(async (tx) => {
+      const ens = await tx.select({ studentId: enrollments.studentId }).from(enrollments)
+        .where(and(eq(enrollments.schoolId, ctx.schoolId), eq(enrollments.academicYearId, year.id), eq(enrollments.status, "ACTIVE"), b.gradeId ? eq(enrollments.gradeId, b.gradeId) : undefined));
+      const ids = [...new Set(ens.map((e) => e.studentId))];
+      const have = ids.length ? await tx.select({ studentId: feeInvoices.studentId, installment: feeInvoices.installment }).from(feeInvoices)
+        .where(and(eq(feeInvoices.schoolId, ctx.schoolId), inArray(feeInvoices.studentId, ids))) : [];
+      const billed = new Set(have.map((h) => `${h.studentId}|${h.installment.toLowerCase()}`));
+      const rows: (typeof feeInvoices.$inferInsert)[] = [];
+      let skipped = 0;
+      for (const sid of ids) b.installments.forEach((ins, i) => {
+        if (billed.has(`${sid}|${ins.name.toLowerCase()}`)) { skipped++; return; }
+        rows.push({ id: newId("inv"), schoolId: ctx.schoolId, studentId: sid, installment: ins.name, dueDate: ins.dueDate, amount: amounts[i],
+          concession: 0, paid: 0, status: ins.dueDate < today ? "OVERDUE" : "PENDING" });
+      });
+      const out = { students: ids.length, invoices: rows.length, skipped, perStudent: b.annualAmount, perInstallment: amounts };
+      if (b.dryRun || !rows.length) return out;
+      for (let i = 0; i < rows.length; i += 500) await tx.insert(feeInvoices).values(rows.slice(i, i + 500));
+      const [g] = b.gradeId ? await tx.select({ name: grades.name }).from(grades).where(and(eq(grades.id, b.gradeId), eq(grades.schoolId, ctx.schoolId))) : [];
+      const scope = b.gradeId ? g?.name ?? b.gradeId : "all classes";
+      await this.audit.record(tx, ctx, "CREATE", "fee_invoice", year.id,
+        `Billed ${scope}: ${rows.length} invoices for ${ids.length} students (₹${b.annualAmount.toLocaleString("en-IN")} per student in ${n} installment${n > 1 ? "s" : ""})`);
+      return out;
+    });
+  }
+
   /**
    * Records a payment against an invoice. Office roles collect any mode;
    * parents pay their own children's invoices with an online mode.
@@ -134,8 +205,9 @@ export class FeesController {
   @Post("payments")
   async collect(@Ctx() ctx: RequestCtx, @Body(new ZodPipe(Collect)) b: z.infer<typeof Collect>) {
     const office = can(ctx.role, "fees:collect");
-    if (!office && !can(ctx.role, "fees:pay")) throw forbidden();
-    if (!office && !ONLINE.has(b.mode)) throw badRequest("Online payments must use UPI, card or net banking");
+    // No payment gateway is connected yet (SD-033): a parent "paying" here would only mark the fee as paid
+    // without any money moving, so only the school office records payments.
+    if (!office) throw forbidden("Online payment is not available yet. Please pay at the school office.");
     const today = todayIn();
 
     return this.db.transaction(async (tx) => {

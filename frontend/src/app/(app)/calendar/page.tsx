@@ -5,9 +5,9 @@ import { api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import type { CalendarEvent } from "@/lib/types";
-import { cn, fmtDate } from "@/lib/utils";
+import { cn, fmtDate, todayIso } from "@/lib/utils";
 import { Badge, Button, Card, CardHeader, Field, Input, Modal, PageHeader, Select } from "@/components/ui";
-import { useToast } from "@/components/ui/toast";
+import { useAction } from "@/components/ui/toast";
 
 const KIND: Record<CalendarEvent["kind"], { label: string; dot: string; chip: string }> = {
   HOLIDAY: { label: "Holiday", dot: "bg-success", chip: "bg-success-soft text-success" },
@@ -16,14 +16,14 @@ const KIND: Record<CalendarEvent["kind"], { label: string; dot: string; chip: st
   MEETING: { label: "Meeting", dot: "bg-violet-500", chip: "bg-violet-500/10 text-violet-600 dark:text-violet-300" },
   DEADLINE: { label: "Deadline", dot: "bg-warning", chip: "bg-warning-soft text-warning" },
 };
-const TODAY = "2026-11-07";
+const TODAY = todayIso();
 const iso = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
 export default function CalendarPage() {
-  const toast = useToast();
+  const { run, busy } = useAction();
   const { user } = useAuth();
   const ev = useApi(() => api.calendar.events());
-  const [ym, setYm] = useState({ y: 2026, m: 10 });
+  const [ym, setYm] = useState({ y: Number(TODAY.slice(0, 4)), m: Number(TODAY.slice(5, 7)) - 1 });
   const [sel, setSel] = useState(TODAY);
   const [filter, setFilter] = useState<Set<CalendarEvent["kind"]>>(new Set(Object.keys(KIND) as CalendarEvent["kind"][]));
   const [open, setOpen] = useState(false);
@@ -50,7 +50,7 @@ export default function CalendarPage() {
               <Button variant="outline" size="icon" onClick={() => shift(-1)} aria-label="Previous month"><ChevronLeft className="h-4 w-4" /></Button>
               <h2 className="min-w-[180px] text-center font-display text-xl font-bold">{first.toLocaleString("en-IN", { month: "long", year: "numeric" })}</h2>
               <Button variant="outline" size="icon" onClick={() => shift(1)} aria-label="Next month"><ChevronRight className="h-4 w-4" /></Button>
-              <Button variant="ghost" size="sm" onClick={() => { setYm({ y: 2026, m: 10 }); setSel(TODAY); }}>Today</Button>
+              <Button variant="ghost" size="sm" onClick={() => { setYm({ y: Number(TODAY.slice(0, 4)), m: Number(TODAY.slice(5, 7)) - 1 }); setSel(TODAY); }}>Today</Button>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {(Object.keys(KIND) as CalendarEvent["kind"][]).map((k) => (
@@ -98,7 +98,7 @@ export default function CalendarPage() {
         </div>
       </div>
       <Modal open={open} onClose={() => setOpen(false)} title="Add calendar event"
-        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={!draft.title} onClick={() => { setExtra([...extra, { ...draft, id: `x${extra.length}` }]); setOpen(false); setDraft({ ...draft, title: "" }); toast({ kind: "success", title: "Event added", description: "Visible to everyone on the school calendar." }); }}>Add</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={!draft.title.trim()} loading={busy} onClick={async () => { if (await run(() => api.admin.createEvent({ ...draft, title: draft.title.trim() }), { title: "Event added", description: "Visible to everyone on the school calendar." })) { setOpen(false); setDraft({ ...draft, title: "" }); ev.reload(); } }}>Add</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Title" className="sm:col-span-2"><Input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></Field>
           <Field label="Date"><Input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} /></Field>

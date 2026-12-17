@@ -29,8 +29,10 @@ export default function AdmissionsPage() {
   const move = async (id: string, stage: AdmissionStage) => {
     const a = list.data?.find((x) => x.id === id);
     if (!a || a.stage === stage) return;
-    list.setData(list.data!.map((x) => (x.id === id ? { ...x, stage } : x)));
-    await api.admissions.move(id, stage);
+    const before = list.data!;
+    list.setData(before.map((x) => (x.id === id ? { ...x, stage } : x)));
+    try { await api.admissions.move(id, stage); }
+    catch (e) { list.setData(before); toast({ kind: "error", title: "Not moved", description: (e as Error).message }); return; }
     toast({ kind: stage === "ENROLLED" ? "success" : "info", title: `${a.applicantName} → ${STAGES.find((s) => s.id === stage)!.label}`, description: stage === "ENROLLED" ? "Student record and enrollment can now be created." : undefined });
   };
   const items = (list.data ?? []).filter((a) => !q || a.applicantName.toLowerCase().includes(q.toLowerCase()) || a.guardianName.toLowerCase().includes(q.toLowerCase()));

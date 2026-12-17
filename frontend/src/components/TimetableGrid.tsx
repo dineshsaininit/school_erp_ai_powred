@@ -1,6 +1,6 @@
 "use client";
 import { Coffee } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, todayWeekday } from "@/lib/utils";
 
 export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const SLOTS = [
@@ -16,7 +16,7 @@ const subjectHue: Record<string, number> = { ENG: 1, MAR: 2, HIN: 5, MAT: 7, SCI
 
 export interface GridSlot { day: number; period: number; subject: string; code: string; teacher: string }
 
-export function TimetableGrid({ slots, highlightDay = 5, onSlotClick }: { slots: GridSlot[]; highlightDay?: number; onSlotClick?: (s: GridSlot) => void }) {
+export function TimetableGrid({ slots, highlightDay = todayWeekday(), onSlotClick }: { slots: GridSlot[]; highlightDay?: number; onSlotClick?: (s: GridSlot) => void }) {
   const at = (d: number, p: number) => slots.find((s) => s.day === d && s.period === p);
   return (
     <div className="overflow-x-auto">

@@ -4,9 +4,9 @@ import {
   ArrowRight, BadgeIndianRupee, CalendarDays, CheckCircle2, ClipboardCheck, GraduationCap, Megaphone, UserPlus, Users, Wallet, XCircle,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { useApi } from "@/lib/hooks";
+import { useApi, useAcademicYear } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
-import { compactMoney, fmtDate, fmtTime, num, relativeDays } from "@/lib/utils";
+import { compactMoney, fmtDate, fmtTime, greeting, longToday, num, relativeDays, todayIso } from "@/lib/utils";
 import { Badge, Button, Card, CardHeader, Skeleton, StatCard } from "@/components/ui";
 import { Bars, Legend, Ring, S, TrendArea } from "@/components/charts";
 import { useToast } from "@/components/ui/toast";
@@ -21,7 +21,7 @@ export function WelcomeBanner({ title, subtitle, actions }: { title: string; sub
       <div className="absolute -bottom-24 right-40 h-56 w-56 rounded-full bg-emerald-400/20 blur-3xl" />
       <div className="relative flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-white/60"><CalendarDays className="h-3.5 w-3.5" /> Saturday, 7 November 2026</p>
+          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-white/60"><CalendarDays className="h-3.5 w-3.5" /> {longToday()}</p>
           <h1 className="mt-2 font-display text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
           <p className="mt-1.5 max-w-xl text-sm text-white/70">{subtitle}</p>
         </div>
@@ -36,7 +36,10 @@ export const BannerAction = ({ href, icon: I, children }: { href: string; icon: 
   </Link>
 );
 
+const pctOf = (a: number, b: number) => (b ? Math.round((100 * a) / b) : 0);
+
 export function AdminDashboard({ principal }: { principal?: boolean }) {
+  const ay = useAcademicYear();
   const { user } = useAuth();
   const toast = useToast();
   const sum = useApi(() => api.dashboard.summary());
@@ -44,20 +47,23 @@ export function AdminDashboard({ principal }: { principal?: boolean }) {
   const approvals = useApi(() => api.approvals.list());
   const events = useApi(() => api.calendar.events());
   const audit = useApi(() => api.audit.list());
-  const exams = useApi(() => api.exams.results("ex-2", "sec-11-A"), []);
   const d = sum.data, f = fees.data;
   const pending = approvals.data?.filter((a) => a.status === "PENDING") ?? [];
 
   const decide = async (id: string, decision: "APPROVED" | "REJECTED") => {
-    await api.approvals.decide(id, decision);
-    toast({ kind: decision === "APPROVED" ? "success" : "info", title: decision === "APPROVED" ? "Request approved" : "Request rejected", description: "The requester has been notified." });
-    approvals.reload();
+    try {
+      await api.approvals.decide(id, decision);
+      toast({ kind: decision === "APPROVED" ? "success" : "info", title: decision === "APPROVED" ? "Request approved" : "Request rejected" });
+      approvals.reload();
+    } catch (e) {
+      toast({ kind: "error", title: "Not saved", description: (e as Error).message });
+    }
   };
 
   return (
     <>
       <WelcomeBanner
-        title={`Good morning, ${user?.name.split(" ").slice(principal ? 1 : 0, principal ? 2 : 1).join(" ")} 👋`}
+        title={`${greeting()}, ${user?.name.split(" ").slice(principal ? 1 : 0, principal ? 2 : 1).join(" ")} 👋`}
         subtitle={principal ? "Here is how the school is doing today — academics, attendance, finances and approvals at a glance." : "Everything happening across the school today, in one place."}
         actions={<>
           <BannerAction href="/admissions" icon={UserPlus}>New admission</BannerAction>
@@ -69,10 +75,10 @@ export function AdminDashboard({ principal }: { principal?: boolean }) {
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         {!d || !f ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[150px] rounded-2xl" />) : <>
-          <StatCard label="Active students" value={num(d.students)} icon={<GraduationCap className="h-5 w-5" />} delta={4.2} hint={`${num(d.boys)} boys · ${num(d.girls)} girls · ${d.sections} sections`} />
-          <StatCard label="Attendance today" value={`${d.attendanceToday}%`} icon={<ClipboardCheck className="h-5 w-5" />} accent="success" delta={1.3} hint={`Staff ${d.staffAttendanceToday}% present`} />
-          <StatCard label="Fees collected (AY)" value={compactMoney(f.collected)} icon={<BadgeIndianRupee className="h-5 w-5" />} accent="info" delta={8.6} hint={`${Math.round((100 * f.collected) / f.billed)}% of ${compactMoney(f.billed)} billed`} />
-          <StatCard label="Teaching staff" value={d.teachers} icon={<Users className="h-5 w-5" />} accent="violet" hint={`${d.staff} total staff · 2 on leave today`} />
+          <StatCard label="Active students" value={num(d.students)} icon={<GraduationCap className="h-5 w-5" />} hint={`${num(d.boys)} boys · ${num(d.girls)} girls · ${d.sections} sections`} />
+          <StatCard label="Attendance today" value={d.attendanceToday == null ? "Not marked" : `${d.attendanceToday}%`} icon={<ClipboardCheck className="h-5 w-5" />} accent="success" hint={d.attendanceToday == null ? "No class has marked attendance yet today" : d.staffAttendanceToday ? `Staff ${d.staffAttendanceToday}% present` : "Students present"} />
+          <StatCard label="Fees collected (AY)" value={compactMoney(f.collected)} icon={<BadgeIndianRupee className="h-5 w-5" />} accent="info" hint={f.billed ? `${pctOf(f.collected, f.billed)}% of ${compactMoney(f.billed)} billed` : "No fees billed yet"} />
+          <StatCard label="Teaching staff" value={d.teachers} icon={<Users className="h-5 w-5" />} accent="violet" hint={`${d.staff} total staff${d.staffOnLeaveToday ? ` · ${d.staffOnLeaveToday} on leave today` : ""}`} />
         </>}
       </div>
 
@@ -80,17 +86,18 @@ export function AdminDashboard({ principal }: { principal?: boolean }) {
         <Card className="xl:col-span-2">
           <CardHeader title="Attendance trend" subtitle="Last 30 school days · daily % present" action={<Legend items={[{ label: "Students", color: S(1) }, { label: "Staff", color: S(3) }]} />} />
           <div className="px-3 pb-4 pt-2">
-            {d ? <TrendArea data={d.daily} x="date" yDomain={[80, 100]} format={(v) => `${v}%`} labelFormat={(l) => fmtDate(l, { day: "numeric", month: "short" })}
+            {d && !d.daily.length ? <p className="grid h-[260px] place-items-center text-sm text-muted">The chart fills in as teachers mark attendance.</p>
+              : d ? <TrendArea data={d.daily} x="date" yDomain={[Math.max(0, Math.floor(Math.min(...d.daily.map((x) => Math.min(x.present, x.staff || 100))) / 10) * 10 - 10), 100]} format={(v) => `${v}%`} labelFormat={(l) => fmtDate(l, { day: "numeric", month: "short" })}
               series={[{ key: "present", label: "Students", color: S(1) }, { key: "staff", label: "Staff", color: S(3) }]} /> : <Skeleton className="h-[260px]" />}
           </div>
         </Card>
         <Card>
-          <CardHeader title="Fee collection" subtitle="Academic year 2026-27" action={<Link href="/fees" className="text-xs font-semibold text-primary">Details</Link>} />
+          <CardHeader title="Fee collection" subtitle={ay ? `Academic year ${ay}` : undefined} action={<Link href="/fees" className="text-xs font-semibold text-primary">Details</Link>} />
           {f ? (
             <div className="p-5">
               <div className="flex items-center gap-5">
-                <Ring value={(100 * f.collected) / f.billed} size={124} color={S(1)}>
-                  <div><p className="font-display text-2xl font-bold">{Math.round((100 * f.collected) / f.billed)}%</p><p className="text-[11px] text-muted">collected</p></div>
+                <Ring value={pctOf(f.collected, f.billed)} size={124} color={S(1)}>
+                  <div><p className="font-display text-2xl font-bold">{f.billed ? `${pctOf(f.collected, f.billed)}%` : "—"}</p><p className="text-[11px] text-muted">collected</p></div>
                 </Ring>
                 <div className="space-y-3 text-sm">
                   <div><p className="text-xs text-muted">Collected</p><p className="font-display text-lg font-bold">{compactMoney(f.collected)}</p></div>
@@ -109,11 +116,10 @@ export function AdminDashboard({ principal }: { principal?: boolean }) {
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
-          <CardHeader title={principal ? "Class 10-A · First Terminal subject averages" : "Class-wise strength"} subtitle={principal ? "Average score % by subject" : "Active enrollments by grade"}
-            action={principal ? undefined : <Legend items={[{ label: "Boys", color: S(1) }, { label: "Girls", color: S(5) }]} />} />
+          <CardHeader title="Class-wise strength" subtitle="Active students by class"
+            action={<Legend items={[{ label: "Boys", color: S(1) }, { label: "Girls", color: S(5) }]} />} />
           <div className="px-3 pb-4 pt-2">
-            {principal ? (exams.data ? <Bars data={exams.data.subjectAvg} x="subject" series={[{ key: "avg", label: "Average", color: S(7) }]} format={(v) => `${v}%`} barSize={34} /> : <Skeleton className="h-[260px]" />)
-              : d ? <Bars data={d.gradeStrength} x="grade" stacked series={[{ key: "boys", label: "Boys", color: S(1) }, { key: "girls", label: "Girls", color: S(5) }]} /> : <Skeleton className="h-[260px]" />}
+            {d ? <Bars data={d.gradeStrength} x="grade" stacked series={[{ key: "boys", label: "Boys", color: S(1) }, { key: "girls", label: "Girls", color: S(5) }]} /> : <Skeleton className="h-[260px]" />}
           </div>
         </Card>
         <Card className="flex flex-col">
@@ -142,7 +148,7 @@ export function AdminDashboard({ principal }: { principal?: boolean }) {
         <Card>
           <CardHeader title="Upcoming" subtitle="Events, exams, holidays & deadlines" action={<Link href="/calendar" className="text-xs font-semibold text-primary">Calendar</Link>} />
           <ul className="divide-y p-2">
-            {events.data?.filter((e) => (e.endDate ?? e.date) >= "2026-11-07").sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 6).map((e) => {
+            {events.data?.filter((e) => (e.endDate ?? e.date) >= todayIso()).sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 6).map((e) => {
               const dt = new Date(e.date + "T00:00:00");
               return (
                 <li key={e.id} className="flex items-center gap-4 px-3 py-3">

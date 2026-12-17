@@ -51,7 +51,7 @@ export default function EnquiryPage() {
         <section>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Admissions open · 2027-28</p>
           <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">Admission enquiry</h1>
-          <p className="mt-2 max-w-xl text-muted">{SCHOOL.tagline} Share a few details and our admission in-charge will call you back within one working day.</p>
+          <p className="mt-2 max-w-xl text-muted">{SCHOOL.tagline ? `${SCHOOL.tagline} ` : ""}Share a few details and our admission in-charge will call you back within one working day.</p>
 
           {done ? (
             <div className="card mt-8 p-8 text-center">
@@ -59,7 +59,7 @@ export default function EnquiryPage() {
               <h2 className="mt-4 font-display text-2xl font-bold">Thank you, {f.guardianName.split(" ")[0]}!</h2>
               <p className="mt-2 text-muted">We have received the enquiry for <b className="text-fg">{f.applicantName}</b> ({f.gradeApplied}). Our team will contact you on {f.phone}.</p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
-                <a href={`https://wa.me/${SCHOOL.phoneRaw}?text=${waText}`} target="_blank" rel="noreferrer"><Button><MessageCircle className="h-4 w-4" /> Also send on WhatsApp</Button></a>
+                {SCHOOL.phoneRaw && <a href={`https://wa.me/${SCHOOL.phoneRaw}?text=${waText}`} target="_blank" rel="noreferrer"><Button><MessageCircle className="h-4 w-4" /> Also send on WhatsApp</Button></a>}
                 <Button variant="outline" onClick={() => { setDone(false); setF({ applicantName: "", gradeApplied: "Nursery", guardianName: "", phone: "", note: "" }); }}>New enquiry</Button>
               </div>
             </div>
@@ -85,14 +85,14 @@ export default function EnquiryPage() {
             <p className="text-xs text-muted">{SCHOOL.society}</p>
             <ul className="mt-4 grid gap-3 text-sm">
               <li className="flex gap-2.5"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><a href={SCHOOL.mapUrl} target="_blank" rel="noreferrer" className="hover:text-primary">{SCHOOL.address}</a></li>
-              <li className="flex gap-2.5"><Phone className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><a href={`tel:+${SCHOOL.phoneRaw}`} className="hover:text-primary">{SCHOOL.phone}</a></li>
-              <li className="flex gap-2.5"><Mail className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><a href={`mailto:${SCHOOL.email}`} className="hover:text-primary">{SCHOOL.email}</a></li>
+              {SCHOOL.phone && <li className="flex gap-2.5"><Phone className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><a href={`tel:+${SCHOOL.phoneRaw}`} className="hover:text-primary">{SCHOOL.phone}</a></li>}
+              {SCHOOL.email && <li className="flex gap-2.5"><Mail className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><a href={`mailto:${SCHOOL.email}`} className="hover:text-primary">{SCHOOL.email}</a></li>}
             </ul>
           </div>
-          <div className="card p-5">
+          {SCHOOL.hours.length > 0 && <div className="card p-5">
             <p className="flex items-center gap-2 font-semibold"><Clock className="h-4 w-4 text-primary" /> Office hours</p>
             <div className="mt-3 grid gap-2 text-sm">{SCHOOL.hours.map((h) => <div key={h.day} className="flex justify-between"><span className="text-muted">{h.day}</span><span className="font-medium">{h.time}</span></div>)}</div>
-          </div>
+          </div>}
         </aside>
       </main>
     </div>

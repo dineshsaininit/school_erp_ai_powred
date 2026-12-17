@@ -3,10 +3,10 @@ import Link from "next/link";
 import { use, useState } from "react";
 import {
   ArrowLeft, Baby, Cake, CalendarDays, ClipboardList, Droplet, FileText, Fingerprint, GraduationCap, Hash, IdCard, Mail, MapPin, MessageSquare, Pencil, Phone,
-  Printer, School, ShieldX, Star, UserRound,
+  Printer, School, ShieldX, UserRound,
 } from "lucide-react";
 import { api, photoUrl } from "@/lib/api";
-import { useApi } from "@/lib/hooks";
+import { useApi, useAcademicYear } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { ageFrom, cn, fmtDate, money } from "@/lib/utils";
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Skeleton, Tabs } from "@/components/ui";
@@ -16,6 +16,7 @@ import { FeeStatusBadge as StatusBadge, gradeOf } from "@/components/ui/domain";
 type Tab = "overview" | "guardians" | "academics" | "attendance" | "fees" | "history";
 
 export default function StudentProfilePage({ params }: { params: Promise<{ id: string }> }) {
+  const ay = useAcademicYear();
   const { id } = use(params);
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>("overview");
@@ -71,7 +72,6 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
                   [Baby, "Place of birth", s.placeOfBirth],
                   [UserRound, "Mother's name", s.motherName],
                   [Fingerprint, "Aadhaar (last 4 digits)", s.aadhaarLast4 && `XXXX XXXX ${s.aadhaarLast4}`],
-                  [Star, "Category / Religion", `${s.category} · ${s.religion}`],
                   [MapPin, "Address", s.city !== "—" && !s.address.toLowerCase().includes(s.city.toLowerCase()) ? `${s.address}, ${s.city}` : s.address],
                   [School, "Previous school", s.previousSchool],
                   [GraduationCap, "Class at admission", s.admittedClass],
@@ -97,8 +97,8 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
             </Card>
             <div className="grid gap-4 xl:col-span-2 sm:grid-cols-3">
               <Card className="flex flex-col items-center p-5 text-center">
-                <Ring value={s.attendancePct} size={108} color={s.attendancePct >= 75 ? "rgb(var(--success))" : "rgb(var(--danger))"}><p className="font-display text-xl font-bold">{Math.round(s.attendancePct)}%</p></Ring>
-                <p className="mt-3 text-sm font-semibold">Attendance</p><p className="text-xs text-muted">{s.attendancePct >= 75 ? "Meets 75% rule" : "Below 75% — action needed"}</p>
+                <Ring value={s.attendancePct} size={108} color={s.attendancePct >= 75 ? "rgb(var(--success))" : "rgb(var(--danger))"}><p className="font-display text-xl font-bold">{s.attendanceMarked === false ? "—" : `${Math.round(s.attendancePct)}%`}</p></Ring>
+                <p className="mt-3 text-sm font-semibold">Attendance</p><p className="text-xs text-muted">{s.attendanceMarked === false ? "Not marked yet this year" : s.attendancePct >= 75 ? "Meets 75% rule" : "Below 75% — action needed"}</p>
               </Card>
               <Card className="flex flex-col items-center p-5 text-center">
                 <Ring value={s.results.at(-1)?.pct ?? 0} size={108} color={S(7)}><p className="font-display text-xl font-bold">{s.results.at(-1)?.pct ?? "—"}%</p></Ring>
@@ -179,7 +179,7 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
         {tab === "fees" && (
           <div className="grid gap-4 xl:grid-cols-3">
             <Card className="xl:col-span-2">
-              <CardHeader title="Installments" subtitle="AY 2026-27" />
+              <CardHeader title="Installments" subtitle={ay ? `AY ${ay}` : undefined} />
               <div className="overflow-x-auto p-2"><table className="table-base">
                 <thead><tr><th>Installment</th><th>Due date</th><th>Amount</th><th>Concession</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead>
                 <tbody>{s.invoices.map((i) => (

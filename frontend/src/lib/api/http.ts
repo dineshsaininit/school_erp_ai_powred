@@ -28,7 +28,7 @@ async function request<T>(method: string, path: string, opts: { query?: object; 
     headers: opts.body ? { "Content-Type": "application/json" } : undefined,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
-  if (res.status === 401 && typeof window !== "undefined") window.location.href = "/login?expired=1";
+  if (res.status === 401 && typeof window !== "undefined" && path !== "/auth/session") window.location.href = "/login?expired=1";
   const data = res.status === 204 ? undefined : await res.json().catch(() => undefined);
   if (!res.ok) throw new ApiError(res.status, (data as { message?: string })?.message ?? res.statusText, data);
   return data as T;
@@ -103,7 +103,7 @@ export const httpApi: Api = {
   notices: { list: () => get("/notices"), create: (n) => post("/notices", n) },                          // ✔
   approvals: {
     list: () => get("/approvals"),                                                                       // ✔
-    decide: (id, decision) => post(`/approvals/${id}/decision`, { decision }),                           // ✔
+    decide: (id, decision, note) => post(`/approvals/${id}/decision`, { decision, ...(note?.trim() ? { note: note.trim() } : {}) }),                           // ✔
   },
   admissions: {
     list: () => get("/admissions"),                                                                      // ✔
@@ -113,6 +113,33 @@ export const httpApi: Api = {
   calendar: { events: () => get("/calendar/events") },                                                   // ✔ NEW-ADM-02
   library: { books: () => get("/library/books"), issues: () => get("/library/issues") },                 // ✔
   transport: { routes: () => get("/transport/routes") },                                                 // ✔
+  admin: {
+    changePassword: (currentPassword, newPassword) => post("/auth/password", { currentPassword, newPassword }),
+    createEvent: (ev) => post("/calendar/events", ev),
+    createStaff: (input) => post("/staff", input),
+    decideLeave: (id, decision) => post(`/staff/leaves/${id}/decision`, { decision }),
+    issueBook: (i) => post("/library/loans", i),
+    returnBook: (code) => post("/library/loans/return", { code }),
+    setPeriod: (sectionId, day, period, subjectId, staffId) => request("PUT", `/timetable/sections/${sectionId}/${day}/${period}`, { body: { subjectId, staffId: staffId ?? null } }),
+    createYear: (y) => post("/academics/years", y),
+    createGrade: (g) => post("/academics/grades", g),
+    createSection: (sct) => post("/academics/sections", sct),
+    createSubject: (sub) => post("/subjects", sub),
+    school: () => get("/settings/school"),
+    saveSchool: (p) => request("PUT", "/settings/school", { body: p }),
+    masters: (type) => get(`/settings/masters/${type}`),
+    roles: () => get("/settings/roles"),
+    addMaster: (type, value) => post(`/settings/masters/${type}`, { value }),
+    removeMaster: (type, id) => del(`/settings/masters/${type}/${id}`),
+    users: () => get("/users"),
+    createUser: (u) => post("/users", u),
+    updateUser: (id, p) => patch(`/users/${id}`, p),
+    addFeeComponent: (c) => post("/fees/components", c),
+    editFeeComponent: (id, c) => patch(`/fees/components/${id}`, c),
+    billStudents: (b) => post("/fees/invoices/generate", b),
+    createExam: (b) => post("/exams", b),
+    setExamStatus: (id, status) => patch(`/exams/${id}`, { status }),
+  },
   audit: { list: () => get("/audit-events") },                                                           // ✔ audit read
   dashboard: { summary: () => get("/dashboard/summary") },                                               // ✔
 };

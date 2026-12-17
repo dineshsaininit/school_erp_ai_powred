@@ -11,9 +11,10 @@ import { ScopeService } from "../../common/scope.service";
 import { zPage } from "../../common/validation";
 import { DB, type Db } from "../../database/db";
 import {
-  admissions, approvals, auditEvents, bookCopies, bookIssues, books, loans, enrollments, sections, staff, students, transportRoutes,
+  admissions, approvals, auditEvents, bookCopies, bookIssues, books, loans, enrollments, leaveRequests, sections, staff, students, transportRoutes,
 } from "../../database/schema";
 import { dailySeries } from "../attendance/attendance.controller";
+import { todayIn } from "../../common/util";
 
 const AuditQuery = z.object({ ...zPage });
 
@@ -32,7 +33,8 @@ export class OperationsController {
   @Get("dashboard/summary")
   async summary(@Ctx() ctx: RequestCtx) {
     const sid = ctx.schoolId;
-    const [st, stf, secCount, pending, inquiries, enr, daily, lk] = await Promise.all([
+    const today = todayIn();
+    const [st, stf, secCount, pending, inquiries, enr, daily, lk, onLeave] = await Promise.all([
       this.db.select({ gender: students.gender, n: count() }).from(students).where(and(eq(students.schoolId, sid), eq(students.status, "ACTIVE"))).groupBy(students.gender),
       this.db.select({ canTeach: staff.canTeach, n: count() }).from(staff).where(and(eq(staff.schoolId, sid), eq(staff.status, "ACTIVE"))).groupBy(staff.canTeach),
       this.db.select({ n: count() }).from(sections).where(and(eq(sections.schoolId, sid), eq(sections.status, "ACTIVE"))),
@@ -42,7 +44,10 @@ export class OperationsController {
         .where(and(eq(enrollments.schoolId, sid), eq(enrollments.status, "ACTIVE"))).groupBy(enrollments.gradeId, students.gender),
       dailySeries(this.db, sid),
       this.lookups.load(sid),
+      this.db.select({ n: sql<string>`count(distinct ${leaveRequests.staffId})` }).from(leaveRequests)
+        .where(and(eq(leaveRequests.schoolId, sid), eq(leaveRequests.status, "APPROVED"), sql`${leaveRequests.fromDate} <= ${today}`, sql`${leaveRequests.toDate} >= ${today}`)),
     ]);
+    const last = daily.at(-1);
     const g = (x: "M" | "F") => Number(st.find((r) => r.gender === x)?.n ?? 0);
     const totalStaff = stf.reduce((a, r) => a + Number(r.n), 0);
     const grades = [...lk.grade.values()].filter((x) => x.academicYearId === lk.currentYearId).sort((a, b) => a.displayOrder - b.displayOrder);
@@ -51,7 +56,9 @@ export class OperationsController {
       students: g("M") + g("F"), boys: g("M"), girls: g("F"),
       staff: totalStaff, teachers: Number(stf.find((r) => r.canTeach)?.n ?? 0),
       sections: Number(secCount[0]?.n ?? 0),
-      attendanceToday: daily.at(-1)?.present ?? 0, staffAttendanceToday: daily.at(-1)?.staff ?? 0,
+      /** null when no attendance has been marked today yet */
+      attendanceToday: last?.date === today ? last.present : null, staffAttendanceToday: last?.date === today ? last.staff : null,
+      staffOnLeaveToday: Number(onLeave[0]?.n ?? 0),
       pendingApprovals: Number(pending[0]?.n ?? 0), newInquiries: Number(inquiries[0]?.n ?? 0),
       gradeStrength: grades.map((x) => ({ grade: x.name.replace("Class ", "").replace("Jr. KG", "Jr KG").replace("Sr. KG", "Sr KG"), boys: cnt(x.id, "M"), girls: cnt(x.id, "F") })),
       daily,
@@ -84,10 +91,22 @@ export class OperationsController {
       .leftJoin(enrollments, and(eq(enrollments.studentId, bookIssues.studentId), eq(enrollments.status, "ACTIVE")))
       .where(and(eq(bookIssues.schoolId, ctx.schoolId), only ? inArray(bookIssues.studentId, only.length ? only : ["-"]) : undefined))
       .orderBy(desc(bookIssues.issuedOn));
-    return rows.map(({ i, book, student, sectionId }) => {
-      const { schoolId: _s, returnedOn, ...rest } = i;
-      return { ...rest, ...(returnedOn ? { returnedOn } : {}), book, student, className: lk.label(sectionId) };
-    });
+    // Loans of physical copies (issued from the Library page) plus any older register entries.
+    const ln = await this.db.select({ l: loans, book: books.title, bookId: books.id, acc: bookCopies.accessionNo, student: students.fullName, sectionId: enrollments.sectionId }).from(loans)
+      .innerJoin(bookCopies, eq(bookCopies.id, loans.copyId)).innerJoin(books, eq(books.id, bookCopies.bookId)).innerJoin(students, eq(students.id, loans.studentId))
+      .leftJoin(enrollments, and(eq(enrollments.studentId, loans.studentId), eq(enrollments.status, "ACTIVE")))
+      .where(and(eq(loans.schoolId, ctx.schoolId), only ? inArray(loans.studentId, only.length ? only : ["-"]) : undefined))
+      .orderBy(desc(loans.issuedOn));
+    return [
+      ...ln.map(({ l, book, bookId, acc, student, sectionId }) => ({
+        id: l.id, bookId, studentId: l.studentId, issuedOn: l.issuedOn, dueOn: l.dueOn, ...(l.returnedOn ? { returnedOn: l.returnedOn } : {}),
+        book, student, className: lk.label(sectionId), accessionNo: acc,
+      })),
+      ...rows.map(({ i, book, student, sectionId }) => {
+        const { schoolId: _s, returnedOn, ...rest } = i;
+        return { ...rest, ...(returnedOn ? { returnedOn } : {}), book, student, className: lk.label(sectionId) };
+      }),
+    ];
   }
 
   @RequirePermission("transport:read")

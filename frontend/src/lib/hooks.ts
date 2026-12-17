@@ -34,3 +34,20 @@ export function useDebounced<T>(value: T, ms = 250) {
   useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
   return v;
 }
+
+let yearCache: Promise<string> | null = null;
+/** Label of the current academic year (e.g. "2026-27"), fetched once per page load. */
+export function useAcademicYear() {
+  const [label, setLabel] = useState("");
+  useEffect(() => {
+    let alive = true;
+    if (!yearCache) {
+      yearCache = import("./api").then(({ api }) => api.academics.structure())
+        .then((s) => (s.years.find((y) => y.isCurrent) ?? s.years.find((y) => y.status === "ACTIVE"))?.label ?? "")
+        .catch(() => { yearCache = null; return ""; });
+    }
+    yearCache.then((l) => alive && setLabel(l));
+    return () => { alive = false; };
+  }, []);
+  return label;
+}

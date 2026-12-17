@@ -44,7 +44,9 @@ export interface FormStudent {
   aadhaarLast4?: string | null; previousSchool?: string | null; motherName?: string | null; admittedClass?: string | null;
   formNumber?: string | null; admissionDate?: string | null; remarks?: string | null; photo?: string | null; guardians: FormGuardian[];
 }
-export interface FormBundle { format: string; students: FormStudent[] }
+/** Optional identity of the school the forms belong to; applied to the school when present. */
+export interface FormSchool { name?: string; code?: string; address?: string }
+export interface FormBundle { format: string; school?: FormSchool; students: FormStudent[] }
 
 export interface ImportOptions {
   schoolId?: string;
@@ -344,6 +346,19 @@ export async function runImportCli(db: Db, args: string[]) {
   });
   if (addNew) console.log(`Kept the existing students (${r.skippedExisting} of the bundle were already loaded). Added ${r.students} students, ${r.guardians} new guardians (${r.reusedGuardians} existing guardians linked as siblings), ${r.photos} photos, ${r.enrollments} enrollments.`);
   else console.log(`Removed ${r.removedStudents} students. Loaded ${r.students} students, ${r.guardians} guardians, ${r.photos} photos, ${r.enrollments} enrollments.`);
+  if (bundle.school) {
+    const sc = bundle.school;
+    const [school] = await db.select().from(T.schools).orderBy(asc(T.schools.createdAt)).limit(1);
+    const set: Partial<typeof T.schools.$inferInsert> = {};
+    if (sc.name?.trim()) set.name = sc.name.trim().slice(0, 120);
+    if (sc.code && /^[A-Za-z0-9-]{2,20}$/.test(sc.code)) set.code = sc.code.toUpperCase();
+    if (Object.keys(set).length) await db.update(T.schools).set(set).where(eq(T.schools.id, school.id));
+    if (sc.address?.trim()) {
+      await db.insert(T.schoolProfile).values({ schoolId: school.id, address: sc.address.trim().slice(0, 300) })
+        .onConflictDoUpdate({ target: T.schoolProfile.schoolId, set: { address: sc.address.trim().slice(0, 300) } });
+    }
+    console.log(`School set to "${set.name ?? school.name}" (${set.code ?? school.code}).`);
+  }
   if (r.deactivatedAccounts) console.log(`Deactivated ${r.deactivatedAccounts} parent/student account(s) that were linked to the removed students.`);
   if (r.missingPhotos.length) console.log(`Photos named in the bundle but not found: ${r.missingPhotos.length}`);
   if (r.rotated.length) {

@@ -3,8 +3,8 @@
 import * as D from "../mock/data";
 import type { HomeworkFile, HomeworkUpload } from "../types";
 import type {
-  AdmissionApplication, AdmissionStage, ApprovalRequest, AttendanceMark, Enrollment, Exam, FeeInvoice, Guardian,
-  GuardianRelationship, Homework, Notice, Paged, Payment, Role, SessionUser, Staff, Student,
+  AdmissionApplication, AdmissionStage, ApprovalRequest, AttendanceMark, BillInput, BillResult, CalendarEvent, Enrollment, Exam, FeeComponent, FeeInvoice, Guardian,
+  GuardianRelationship, Homework, Notice, Paged, Payment, Role, SchoolProfile, SessionUser, Staff, StaffCreateInput, Student, UserAccount, UserCreateInput, ExamCreateInput,
 } from "../types";
 
 const mockFiles: (HomeworkFile & { data: string })[] = [];
@@ -34,6 +34,10 @@ export interface StudentRow extends Student {
   sectionName: string;
   primaryGuardian?: { name: string; phone?: string; relationship: GuardianRelationship };
   attendancePct: number;
+  /** false when no attendance is marked yet (server); undefined in the demo */
+  attendanceMarked?: boolean;
+  /** false when no fee is billed yet (server); undefined in the demo */
+  feeBilled?: boolean;
   feeDue: number;
   /** A passport photo is stored (backend only). */
   hasPhoto?: boolean;
@@ -93,7 +97,7 @@ const attendanceStore = new Map<string, Record<string, AttendanceMark>>();
 
 export const mockApi = {
   auth: {
-    async signIn(email: string, _password: string, role: Role): Promise<SessionUser> {
+    async signIn(email: string, _password: string, role: Role = "SCHOOL_ADMIN"): Promise<SessionUser> {
       if (!email) throw new Error("Email is required");
       return wait({ ...roleUsers[role] }, 650);
     },
@@ -194,7 +198,7 @@ export const mockApi = {
         .map((e) => {
           const s = studentById.get(e.studentId)!;
           return { studentId: s.id, fullName: s.fullName, rollNumber: e.rollNumber, gender: s.gender, admissionNumber: s.admissionNumber,
-            mark: (saved?.[s.id] ?? (date < D.TODAY ? D.markFor(s.id, date) : "P")) as AttendanceMark, rate: +D.attendanceRate[s.id].toFixed(1) };
+            mark: (saved?.[s.id] ?? (date < D.TODAY ? D.markFor(s.id, date) : "P")) as AttendanceMark, rate: +D.attendanceRate[s.id].toFixed(1), marked: true as boolean | undefined };
         });
       return wait({ rows, saved: !!saved || date < D.TODAY });
     },
@@ -206,7 +210,7 @@ export const mockApi = {
       const bySection = D.sections.map((s) => {
         const ids = D.enrollments.filter((e) => e.sectionId === s.id && e.status === "ACTIVE").map((e) => e.studentId);
         const avg = ids.reduce((a, id) => a + D.attendanceRate[id], 0) / Math.max(1, ids.length);
-        return { sectionId: s.id, label: sectionLabel(s.id), strength: ids.length, avg: +avg.toFixed(1), today: Math.round(ids.length * (0.86 + ((ids.length * 7) % 11) / 100)), below75: ids.filter((id) => D.attendanceRate[id] < 75).length };
+        return { sectionId: s.id, label: sectionLabel(s.id), strength: ids.length, marked: ids.length as number | undefined, avg: +avg.toFixed(1), today: Math.round(ids.length * (0.86 + ((ids.length * 7) % 11) / 100)), below75: ids.filter((id) => D.attendanceRate[id] < 75).length };
       });
       const below75 = D.students.filter((s) => s.status === "ACTIVE" && D.attendanceRate[s.id] < 75).map(toRow).sort((a, b) => a.attendancePct - b.attendancePct);
       return wait({ daily: D.dailyAttendance, bySection, below75 });
@@ -334,7 +338,7 @@ export const mockApi = {
 
   approvals: {
     list: async () => wait(D.approvals),
-    async decide(id: string, decision: "APPROVED" | "REJECTED") {
+    async decide(id: string, decision: "APPROVED" | "REJECTED", _note?: string) {
       const a = D.approvals.find((x) => x.id === id) as ApprovalRequest; a.status = decision;
       D.auditEvents.unshift({ id: `au-n${D.auditEvents.length + 1}`, at: new Date().toISOString().slice(0, 19), actor: "You", action: decision === "APPROVED" ? "APPROVE" : "REJECT", entity: "approval", summary: `${decision === "APPROVED" ? "Approved" : "Rejected"}: ${a.title}`, ip: "10.0.0.20" });
       return wait(a, 450);
@@ -353,6 +357,35 @@ export const mockApi = {
     issues: async () => wait(D.bookIssues.map((i) => ({ ...i, book: D.books.find((b) => b.id === i.bookId)!.title, student: studentById.get(i.studentId)!.fullName, className: sectionLabel(enrollmentOf(i.studentId)!.sectionId) }))),
   },
   transport: { routes: async () => wait(D.routes) },
+
+  /** Writes that the HTTP API supports (calendar, staff, library, timetable, academics, settings, users, fees, exams). */
+  admin: {
+    changePassword: async (_current: string, _next: string): Promise<void> => wait(undefined, 400),
+    async createEvent(ev: Omit<CalendarEvent, "id">): Promise<CalendarEvent> { const e = { ...ev, id: `ev-n${D.events.length + 1}` }; D.events.push(e); return wait(e, 300); },
+    createStaff: async (input: StaffCreateInput): Promise<{ id: string }> => wait({ id: `st-n${input.staffCode}` }, 400),
+    async decideLeave(id: string, decision: "APPROVED" | "REJECTED") { const l = D.leaveRequests.find((x) => x.id === id); if (l) l.status = decision; return wait(l, 300); },
+    issueBook: async (_i: { studentId: string; bookId?: string; code?: string }) => wait({ id: "ln-mock", accessionNo: "ACC-mock", dueOn: D.TODAY }, 300),
+    returnBook: async (_code: string) => wait({ daysLate: 0, fine: 0 }, 300),
+    setPeriod: async (sectionId: string, day: number, period: number, subjectId: string, staffId?: string | null) => wait({ sectionId, day, period, subjectId, staffId }, 300),
+    createYear: async (y: { label: string; startDate: string; endDate: string; isCurrent?: boolean }) => wait({ ...y, id: "ay-new" }, 300),
+    createGrade: async (g: { academicYearId: string; name: string; displayOrder: number }) => wait({ ...g, id: "gr-new" }, 300),
+    createSection: async (sct: { gradeId: string; name: string; room?: string; capacity?: number }) => wait({ ...sct, id: "sec-new" }, 300),
+    createSubject: async (sub: { academicYearId: string; code: string; name: string; kind?: "CORE" | "LANGUAGE" | "ELECTIVE" | "ACTIVITY" }) => wait({ ...sub, id: "sub-new" }, 300),
+    school: async (): Promise<SchoolProfile> => wait({ name: "Aasiom", code: "AASIOM", udiseCode: "", affiliationNo: "", address: "", dpoContact: "", identityComplete: false }),
+    saveSchool: async (p: { udiseCode: string; affiliationNo: string; address: string; dpoContact?: string }) => wait({ name: "Aasiom", code: "AASIOM", ...p, dpoContact: p.dpoContact ?? "", identityComplete: true } as SchoolProfile, 300),
+    masters: async (_type: string): Promise<{ id: string; value: string }[]> => wait([]),
+    roles: async (): Promise<{ permissions: string[]; roles: Record<string, string[]> }> => wait({ permissions: [], roles: {} }),
+    addMaster: async (_type: string, value: string) => wait({ id: `m-${value}`, value }, 200),
+    removeMaster: async (_type: string, _id: string): Promise<void> => wait(undefined, 200),
+    users: async (): Promise<UserAccount[]> => wait([]),
+    createUser: async (u: UserCreateInput): Promise<UserAccount> => wait({ id: `u-${u.email}`, email: u.email, fullName: u.fullName, role: u.role, title: u.title ?? "", studentIds: u.studentIds ?? [], status: "ACTIVE" }, 400),
+    updateUser: async (id: string, patch: Partial<UserCreateInput> & { status?: "ACTIVE" | "INACTIVE" }) => wait({ id, ...patch }, 300),
+    addFeeComponent: async (c: Omit<FeeComponent, "id">): Promise<FeeComponent> => wait({ ...c, id: "fc-new" }, 300),
+    editFeeComponent: async (id: string, c: Partial<Omit<FeeComponent, "id">>) => wait({ id, ...c }, 300),
+    billStudents: async (_b: BillInput): Promise<BillResult> => wait({ students: 0, invoices: 0, skipped: 0, perStudent: _b.annualAmount, perInstallment: [] }, 400),
+    createExam: async (b: ExamCreateInput): Promise<Exam> => { const e: Exam = { id: `ex-${D.exams.length + 1}`, name: b.name, term: b.term as Exam["term"], startDate: b.startDate, endDate: b.endDate, maxMarks: b.maxMarks, status: "SCHEDULED" }; D.exams.push(e); return wait(e, 300); },
+    setExamStatus: async (id: string, status: Exam["status"]) => { const e = D.exams.find((x) => x.id === id); if (e) e.status = status; return wait(e, 300); },
+  },
   audit: { list: async () => wait(D.auditEvents) },
 
   dashboard: {
@@ -363,7 +396,7 @@ export const mockApi = {
       return wait({
         students: active.length, boys: active.filter((s) => s.gender === "M").length, girls: active.filter((s) => s.gender === "F").length,
         staff: D.staff.filter((s) => s.status === "ACTIVE").length, teachers: D.staff.filter((s) => s.canTeach && s.status === "ACTIVE").length,
-        sections: D.sections.length, attendanceToday: D.dailyAttendance.at(-1)!.present, staffAttendanceToday: D.dailyAttendance.at(-1)!.staff,
+        sections: D.sections.length, attendanceToday: D.dailyAttendance.at(-1)!.present as number | null, staffAttendanceToday: D.dailyAttendance.at(-1)!.staff as number | null, staffOnLeaveToday: 2,
         pendingApprovals: D.approvals.filter((a) => a.status === "PENDING").length, newInquiries: D.admissions.filter((a) => a.stage === "INQUIRY").length,
         gradeStrength, daily: D.dailyAttendance,
       });

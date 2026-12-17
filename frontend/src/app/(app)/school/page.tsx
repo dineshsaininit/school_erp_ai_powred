@@ -3,12 +3,11 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   Award, BookOpen, Brain, CalendarClock, CheckCircle2, ClipboardList, Clock, Cpu, ExternalLink, FileCheck2, FlaskConical, Globe,
-  GraduationCap, HeartHandshake, Library, Mail, MapPin, MessageCircle, Monitor, Music, Phone, Quote, ShieldCheck, Shirt, Trophy, Users, Youtube, Instagram, Download, ChevronDown,
+  GraduationCap, Library, Mail, MapPin, MessageCircle, Monitor, Music, Phone, ShieldCheck, Shirt, Trophy, Users, Youtube, Instagram, ChevronDown,
 } from "lucide-react";
 import { SCHOOL } from "@/lib/school";
 import { Avatar, Badge, Button, Card, CardHeader, PageHeader, Tabs } from "@/components/ui";
 import { LogoMark } from "@/components/layout/Logo";
-import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 
 type Tab = "about" | "messages" | "admission" | "disclosure" | "contact";
@@ -34,11 +33,11 @@ const WHY = [
 ];
 
 const ADMISSION_STEPS = [
-  { title: "Notification", desc: "Admissions are announced on the website, notice boards and local newspapers. Forms are available online or at the school office." },
+  { title: "Notification", desc: "Admissions are announced on the website, notice boards and local newspapers. Forms are available at the school office." },
   { title: "Form submission", desc: "Parents fill the form with the student's details and submit it with the required documents before the deadline." },
   { title: "Entrance test & interaction", desc: "An entrance test (for higher classes) and an interaction with the student and parents. Campus visits are encouraged." },
   { title: "Merit list", desc: "Selected students are informed by SMS, email or the notice board." },
-  { title: "Fee payment", desc: "Pay the admission fee and the first tuition instalment — online through the parent portal or at the office." },
+  { title: "Fee payment", desc: "Pay the admission fee and the first tuition instalment at the school office." },
   { title: "Formalities & induction", desc: "Sign the admission agreement, collect the ID card and uniform, and attend the orientation programme." },
 ];
 
@@ -53,13 +52,13 @@ const DISCLOSURES = [
   { title: "Results & academics", desc: "Fee structure, academic calendar, SMC, PTA members" },
   { title: "Staff (teaching)", desc: "Principal, teacher count and qualifications" },
   { title: "School infrastructure", desc: "Campus area, classrooms, labs, internet, toilets" },
-  { title: "Fee structure 2026-27", desc: "Class-wise tuition and other fees" },
+  { title: "Fee structure", desc: "Class-wise tuition and other fees" },
 ];
 
 const FAQ = [
-  { q: "What are the school timings?", a: "Monday to Saturday, 08:30 AM to 03:00 PM. Sunday is a weekly off. Timings may change on special days." },
+  { q: "What are the school timings?", a: "Please check the timings with the school office. They may change on special days and during exams." },
   { q: "How do I apply for admission?", a: "Send an admission enquiry from the link on this page or the sign-in screen, or visit the school office. Our admission in-charge will call you back." },
-  { q: "Can I pay fees online?", a: "Yes. Parents can see invoices and pay online from the Fees section of the parent portal and download receipts instantly." },
+  { q: "Can I pay fees online?", a: "Not yet. Please pay at the school office. Parents can see what is due and download receipts in the Fees section of this app." },
   { q: "How will I know about my child's attendance and homework?", a: "Attendance, homework, results and notices appear in the parent dashboard as soon as teachers publish them." },
   { q: "What uniform is required?", a: "The regular uniform is worn Monday to Friday and the sports uniform on Saturday. Uniform is issued at the time of admission." },
 ];
@@ -70,7 +69,7 @@ export default function SchoolPage() {
     <>
       <PageHeader title="About school" subtitle={`${SCHOOL.name} · run by ${SCHOOL.society}`}
         actions={<>
-          <a href={SCHOOL.website} target="_blank" rel="noreferrer"><Button variant="outline"><Globe className="h-4 w-4" /> Website</Button></a>
+          {SCHOOL.website && <a href={SCHOOL.website} target="_blank" rel="noreferrer"><Button variant="outline"><Globe className="h-4 w-4" /> Website</Button></a>}
           <Link href="/enquiry"><Button><ClipboardList className="h-4 w-4" /> Admission enquiry</Button></Link>
         </>} />
 
@@ -82,11 +81,11 @@ export default function SchoolPage() {
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/60">{SCHOOL.society}</p>
             <h2 className="mt-1 font-display text-2xl font-extrabold sm:text-3xl">{SCHOOL.name}</h2>
-            <p className="mt-2 text-lg font-semibold text-amber-200">{SCHOOL.tagline}</p>
+            {SCHOOL.tagline && <p className="mt-2 text-lg font-semibold text-amber-200">{SCHOOL.tagline}</p>}
             <p className="mt-3 flex items-start gap-2 text-sm text-white/75"><MapPin className="mt-0.5 h-4 w-4 shrink-0" /> {SCHOOL.landmark}</p>
           </div>
           <div className="grid shrink-0 grid-cols-2 gap-3 sm:w-72">
-            {[["Nur – XII", "Classes"], ["CBSE / State", "Board"], ["English", "Medium"], ["8:30 – 3", "Mon – Sat"]].map(([v, l]) => (
+            {[[SCHOOL.classes, "Classes"], [SCHOOL.board, "Board"], [SCHOOL.medium, "Medium"]].filter(([v]) => v).map(([v, l]) => (
               <div key={l} className="rounded-xl border border-white/15 bg-white/10 p-3 backdrop-blur"><p className="font-display text-lg font-bold">{v}</p><p className="text-[11px] text-white/65">{l}</p></div>
             ))}
           </div>
@@ -94,7 +93,7 @@ export default function SchoolPage() {
       </div>
 
       <Tabs className="mb-6" value={tab} onChange={setTab} items={[
-        { value: "about", label: "Overview & facilities" }, { value: "messages", label: "Messages" },
+        { value: "about", label: "Overview & facilities" }, ...(SCHOOL.chairman || SCHOOL.principal ? [{ value: "messages" as const, label: "Messages" }] : []),
         { value: "admission", label: "Admission process" }, { value: "disclosure", label: "Public disclosure & FAQ" }, { value: "contact", label: "Contact & hours" },
       ]} />
 
@@ -118,27 +117,19 @@ export default function SchoolPage() {
                 {WHY.map((w) => <li key={w} className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />{w}</li>)}
               </ul>
             </Card>
-            <Card>
-              <CardHeader title="What parents say" icon={<HeartHandshake className="h-4 w-4" />} />
-              <div className="p-5">
-                <Quote className="h-6 w-6 text-primary/40" />
-                <p className="mt-2 text-sm leading-relaxed">The teachers focus on phonics and spoken English, and my child&apos;s communication has improved a lot. Very caring staff.</p>
-                <div className="mt-4 flex items-center gap-3"><Avatar name="Priya Sharma" size={32} /><div><p className="text-sm font-semibold">Priya Sharma</p><p className="text-xs text-muted">Parent</p></div></div>
-              </div>
-            </Card>
           </div>
         </div>
       )}
 
       {tab === "messages" && (
         <div className="grid gap-6 lg:grid-cols-2">
-          {[SCHOOL.chairman, SCHOOL.principal].map((p) => (
+          {[SCHOOL.chairman, SCHOOL.principal].filter((p): p is NonNullable<typeof p> => !!p).map((p) => (
             <Card key={p.name} className="relative overflow-hidden">
               <div className="h-24 bg-gradient-to-r from-[#13294b] to-[#a61e1e]" />
               <div className="-mt-10 px-6 pb-6">
                 <Avatar name={p.name.replace(/^(Hon\. )?(Mr|Mrs)\. /, "")} size={80} className="ring-4 ring-[rgb(var(--surface))]" />
                 <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-primary">{p.title.split(" · ")[0]}&apos;s message</p>
-                <h3 className="mt-1 font-display text-xl font-bold">{"heading" in p ? p.heading : "A vision for quality education"}</h3>
+                <h3 className="mt-1 font-display text-xl font-bold">{p.heading ?? "A vision for quality education"}</h3>
                 <p className="mt-3 text-[15px] leading-relaxed text-muted">{p.message}</p>
                 <div className="mt-5 border-t pt-4"><p className="font-semibold">{p.name}</p><p className="text-sm text-muted">{p.title}</p></div>
               </div>
@@ -193,7 +184,7 @@ export default function SchoolPage() {
                 { icon: Mail, label: "Email", value: SCHOOL.email, href: `mailto:${SCHOOL.email}` },
                 { icon: Instagram, label: "Instagram", value: SCHOOL.social.instagramHandle, href: SCHOOL.social.instagram },
                 { icon: Youtube, label: "YouTube", value: SCHOOL.social.youtubeHandle, href: SCHOOL.social.youtube },
-              ].map((c) => (
+              ].filter((c) => c.value && c.href && !c.href.endsWith(":") && c.href !== "tel:+").map((c) => (
                 <a key={c.label} href={c.href} target="_blank" rel="noreferrer" className={cn("group flex gap-3 rounded-xl border p-4 transition hover:border-primary/40", c.label === "Address" && "sm:col-span-2")}>
                   <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary"><c.icon className="h-5 w-5" /></div>
                   <div className="min-w-0"><p className="text-xs text-muted">{c.label}</p><p className="font-medium group-hover:text-primary">{c.value}</p></div>
@@ -205,6 +196,7 @@ export default function SchoolPage() {
           <Card>
             <CardHeader title="Office hours" icon={<Clock className="h-4 w-4" />} />
             <div className="grid gap-3 p-5 text-sm">
+              {!SCHOOL.hours.length && <p className="text-muted">Please call or visit the school office for timings.</p>}
               {SCHOOL.hours.map((h) => (
                 <div key={h.day} className="flex items-center justify-between rounded-xl bg-surface-2/60 px-4 py-3">
                   <span className="font-medium">{h.day}</span>
@@ -222,18 +214,17 @@ export default function SchoolPage() {
 }
 
 function Disclosure() {
-  const toast = useToast();
   const [open, setOpen] = useState<number | null>(0);
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <Card>
-        <CardHeader title="Mandatory public disclosure" subtitle="Documents the school publishes for parents and authorities" icon={<BookOpen className="h-4 w-4" />} />
+        <CardHeader title="Mandatory public disclosure" subtitle="Documents the school publishes for parents and authorities. Copies are available at the office." icon={<BookOpen className="h-4 w-4" />} />
         <ul className="divide-y p-2">
           {DISCLOSURES.map((d) => (
             <li key={d.title} className="flex items-center gap-3 px-3 py-3">
               <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-danger-soft text-danger"><FileCheck2 className="h-4 w-4" /></div>
               <div className="min-w-0 flex-1"><p className="font-medium">{d.title}</p><p className="text-xs text-muted">{d.desc}</p></div>
-              <Button size="sm" variant="ghost" onClick={() => toast({ kind: "info", title: "Download started", description: `${d.title}.pdf` })}><Download className="h-4 w-4" /></Button>
+              <Badge>Office to upload</Badge>
             </li>
           ))}
         </ul>

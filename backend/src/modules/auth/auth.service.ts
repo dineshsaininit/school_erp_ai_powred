@@ -3,11 +3,11 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { type AppConfig } from "../../config";
 import { AuditService } from "../../common/audit.service";
 import type { RequestCtx, Role } from "../../common/context";
-import { tooMany, unauthorized } from "../../common/errors";
+import { badRequest, tooMany, unauthorized } from "../../common/errors";
 import { newId } from "../../common/util";
 import { DB, type Db } from "../../database/db";
 import { schoolMemberships, schools, sessions, userStudentLinks, users } from "../../database/schema";
-import { hashToken, newSessionToken, verifyPassword } from "./password";
+import { hashPassword, hashToken, newSessionToken, passwordProblem, verifyPassword } from "./password";
 
 export const APP_CONFIG = Symbol("APP_CONFIG");
 
@@ -111,6 +111,22 @@ export class AuthService {
       email: row.user.email, role, title: row.membership.title, staffId: row.membership.staffId ?? undefined,
       studentIds, ip, viaCookie,
     };
+  }
+
+  /** A signed-in user changes their own password. Other sessions of this user are signed out; this one stays. */
+  async changePassword(ctx: RequestCtx, current: string, next: string) {
+    const [u] = await this.db.select().from(users).where(eq(users.id, ctx.userId));
+    if (!u || !(await verifyPassword(current, u.passwordHash))) throw badRequest("Your current password is not correct");
+    const problem = passwordProblem(next);
+    if (problem) throw badRequest(problem);
+    if (current === next) throw badRequest("Choose a password different from the current one");
+    const passwordHash = await hashPassword(next);
+    await this.db.transaction(async (tx) => {
+      await tx.update(users).set({ passwordHash }).where(eq(users.id, ctx.userId));
+      await tx.update(sessions).set({ revokedAt: new Date() })
+        .where(and(eq(sessions.userId, ctx.userId), isNull(sessions.revokedAt), sql`${sessions.id} <> ${ctx.sessionId}`));
+      await this.audit.record(tx, ctx, "UPDATE", "user", ctx.userId, "Changed own password");
+    });
   }
 
   async signOut(ctx: RequestCtx) {

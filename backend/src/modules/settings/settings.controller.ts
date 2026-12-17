@@ -17,10 +17,12 @@ import { admissions, masterDataValues, schoolProfile, schools } from "../../data
 import { isPlaceholder } from "../documents/documents.controller";
 
 const Profile = z.object({
-  udiseCode: z.string().trim().regex(/^\d{11}$/, "UDISE code must be 11 digits"),
-  affiliationNo: z.string().trim().regex(/^\d{6,10}$/, "Affiliation number must be 6-10 digits"),
-  address: z.string().trim().min(10).max(300),
-  dpoContact: z.string().trim().max(200).default(""),
+  name: z.string().trim().min(2).max(120).optional(),
+  /** Each field is optional and may be left blank until the school has it; a value that is given must be valid. */
+  udiseCode: z.string().trim().regex(/^(\d{11})?$/, "UDISE code must be 11 digits").optional(),
+  affiliationNo: z.string().trim().regex(/^(\d{6,10})?$/, "Affiliation number must be 6-10 digits").optional(),
+  address: z.string().trim().max(300).refine((v) => !v || v.length >= 10, "Address is too short").optional(),
+  dpoContact: z.string().trim().max(200).optional(),
 }).strict();
 const Master = z.object({ value: z.string().trim().min(1).max(80) }).strict();
 const TYPE = z.string().regex(/^[a-z_]{2,30}$/);
@@ -34,7 +36,8 @@ const Apply = z.object({
 export class SettingsController {
   constructor(@Inject(DB) private readonly db: Db, private readonly audit: AuditService, private readonly counters: CountersService) {}
 
-  @RequirePermission("settings:read")
+  // The school's name and address appear on certificates and ID cards, so every signed-in role may read them.
+  @RequirePermission("academics:read")
   @Get("settings/school")
   async school(@Ctx() ctx: RequestCtx) {
     const [[s], [p]] = await Promise.all([
@@ -48,11 +51,16 @@ export class SettingsController {
   @RequirePermission("settings:write")
   @Put("settings/school")
   async saveSchool(@Ctx() ctx: RequestCtx, @Body(new ZodPipe(Profile)) b: z.infer<typeof Profile>) {
+    const { name, ...profile } = b;
     await this.db.transaction(async (tx) => {
-      await tx.insert(schoolProfile).values({ schoolId: ctx.schoolId, ...b }).onConflictDoUpdate({ target: schoolProfile.schoolId, set: { ...b, updatedAt: new Date() } });
-      await this.audit.record(tx, ctx, "UPDATE", "school_profile", ctx.schoolId, "Updated school identity (UDISE, affiliation, address)");
+      if (name) await tx.update(schools).set({ name }).where(eq(schools.id, ctx.schoolId));
+      const set = Object.fromEntries(Object.entries(profile).filter(([, v]) => v !== undefined));
+      if (Object.keys(set).length) {
+        await tx.insert(schoolProfile).values({ schoolId: ctx.schoolId, ...set }).onConflictDoUpdate({ target: schoolProfile.schoolId, set: { ...set, updatedAt: new Date() } });
+      }
+      await this.audit.record(tx, ctx, "UPDATE", "school_profile", ctx.schoolId, `Updated school identity (${[name && "name", ...Object.keys(set)].filter(Boolean).join(", ") || "no changes"})`);
     });
-    return { ...b, identityComplete: true };
+    return this.school(ctx);
   }
 
   @RequirePermission("settings:read")

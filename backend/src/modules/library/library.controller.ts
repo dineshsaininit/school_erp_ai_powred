@@ -19,7 +19,7 @@ import { bookCopies, books, calendarEvents, loans, students } from "../../databa
 export const LOAN_DAYS = 14, MEMBER_LIMIT = 3, FINE_PER_DAY = 2;
 const Code = z.string().trim().min(1).max(80);
 const NewCopy = z.object({ bookId: zId, shelf: z.string().trim().max(40).optional() }).strict();
-const Issue = z.object({ code: Code, studentId: zId }).strict();
+const Issue = z.object({ code: Code.optional(), bookId: zId.optional(), studentId: zId }).strict().refine((i) => i.code || i.bookId, "Give the copy code or the book");
 const Return = z.object({ code: Code, condition: z.enum(["GOOD", "DAMAGED", "LOST"]).default("GOOD") }).strict();
 const Q = z.object({ bookId: zId.optional() });
 
@@ -31,6 +31,17 @@ export class LibraryController {
     const [c] = await this.db.select().from(bookCopies).where(and(eq(bookCopies.schoolId, schoolId), sql`(${bookCopies.qrCode} = ${code} or ${bookCopies.accessionNo} = ${code})`));
     if (!c) throw notFound("Copy");
     return c;
+  }
+
+  /** First copy of a book that is in good condition and not on loan. */
+  private async freeCopy(schoolId: string, bookId: string) {
+    const rows = await this.db.select({ c: bookCopies, open: loans.id }).from(bookCopies)
+      .leftJoin(loans, and(eq(loans.copyId, bookCopies.id), isNull(loans.returnedOn)))
+      .where(and(eq(bookCopies.schoolId, schoolId), eq(bookCopies.bookId, bookId))).orderBy(asc(bookCopies.accessionNo));
+    if (!rows.length) throw notFound("Book");
+    const free = rows.find((r) => r.c.condition === "GOOD" && !r.open);
+    if (!free) throw conflict("No copy of this book is available right now");
+    return free.c;
   }
 
   /** Due date that skips Sundays and calendar holidays. */
@@ -70,8 +81,10 @@ export class LibraryController {
   @RequirePermission("library:circulate")
   @Post("loans")
   async issue(@Ctx() ctx: RequestCtx, @Body(new ZodPipe(Issue)) b: z.infer<typeof Issue>) {
-    const copy = await this.copyByCode(ctx.schoolId, b.code);
+    const copy = b.code ? await this.copyByCode(ctx.schoolId, b.code) : await this.freeCopy(ctx.schoolId, b.bookId!);
     if (copy.condition !== "GOOD") throw conflict(`This copy is ${copy.condition.toLowerCase()} and cannot be lent`);
+    const [busy] = await this.db.select({ id: loans.id }).from(loans).where(and(eq(loans.copyId, copy.id), isNull(loans.returnedOn)));
+    if (busy) throw conflict(`Copy ${copy.accessionNo} is already on loan`);
     const [st] = await this.db.select({ id: students.id }).from(students).where(and(eq(students.id, b.studentId), eq(students.schoolId, ctx.schoolId), eq(students.status, "ACTIVE")));
     if (!st) throw badRequest("Unknown or inactive member");
     const [{ n }] = await this.db.select({ n: count() }).from(loans).where(and(eq(loans.studentId, b.studentId), isNull(loans.returnedOn)));

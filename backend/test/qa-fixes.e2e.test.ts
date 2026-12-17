@@ -1,0 +1,172 @@
+import "reflect-metadata";
+import { after as afterAll, before as beforeAll, describe, it } from "node:test";
+import { expect } from "expect";
+import type { INestApplication } from "@nestjs/common";
+import { sql } from "drizzle-orm";
+import request from "supertest";
+import { createApp } from "../src/app.factory";
+import { loadConfig } from "../src/config";
+import { openDatabase, type DbHandle } from "../src/database/db";
+import { seed } from "../src/database/seed/seed";
+
+/** Behaviour added in the December 2026 QA pass: no fake saves, honest empty data. */
+const ORIGIN = "http://localhost:3000";
+const PASSWORD = "Test-pass-2026";
+let app: INestApplication;
+let handle: DbHandle;
+
+async function as(email: string, password = PASSWORD) {
+  const res = await request(app.getHttpServer()).post("/api/v1/auth/session").set("Origin", ORIGIN).send({ email, password });
+  expect(res.status).toBe(200);
+  const cookie = (res.headers["set-cookie"] as unknown as string[])[0].split(";")[0];
+  const http = app.getHttpServer();
+  return {
+    user: res.body,
+    get: (p: string) => request(http).get("/api/v1" + p).set("Cookie", cookie),
+    post: (p: string, b?: object) => request(http).post("/api/v1" + p).set("Cookie", cookie).set("Origin", ORIGIN).send(b),
+    put: (p: string, b?: object) => request(http).put("/api/v1" + p).set("Cookie", cookie).set("Origin", ORIGIN).send(b),
+    patch: (p: string, b?: object) => request(http).patch("/api/v1" + p).set("Cookie", cookie).set("Origin", ORIGIN).send(b),
+  };
+}
+const login = (email: string, password: string) => request(app.getHttpServer()).post("/api/v1/auth/session").set("Origin", ORIGIN).send({ email, password });
+
+beforeAll(async () => {
+  handle = await openDatabase("pglite:memory");
+  await handle.migrate();
+  await seed(handle.db, { password: PASSWORD, attendanceDays: 5 });
+  app = await createApp(handle.db, loadConfig({ corsOrigins: [ORIGIN], cookieSecure: false }), { logger: false });
+  await app.init();
+});
+afterAll(async () => {
+  await app?.close();
+  await handle?.close();
+});
+
+describe("QA: sign-in and passwords", () => {
+  it("signs in without choosing a role", async () => {
+    const r = await login("office@aasiom.in", PASSWORD);
+    expect(r.status).toBe(200);
+    expect(r.body.role).toBe("STAFF");
+  });
+
+  it("changes the user's own password and signs out their other sessions", async () => {
+    const first = await as("student@aasiom.in"), second = await as("student@aasiom.in");
+    expect((await first.post("/auth/password", { currentPassword: "wrong-one", newPassword: "New-pass-2026!" })).status).toBe(400);
+    expect((await first.post("/auth/password", { currentPassword: PASSWORD, newPassword: PASSWORD })).status).toBe(400);
+    expect((await first.post("/auth/password", { currentPassword: PASSWORD, newPassword: "short" })).status).toBe(400);
+    expect((await first.post("/auth/password", { currentPassword: PASSWORD, newPassword: "New-pass-2026!" })).status).toBe(204);
+    expect((await first.get("/auth/me")).status).toBe(200);
+    expect((await second.get("/auth/me")).status).toBe(401);
+    expect((await login("student@aasiom.in", PASSWORD)).status).toBe(401);
+    expect((await login("student@aasiom.in", "New-pass-2026!")).status).toBe(200);
+  });
+});
+
+describe("QA: fees", () => {
+  it("refuses an online payment by a parent (no gateway yet)", async () => {
+    const parent = await as("parent@mail.com");
+    const kid = parent.user.linkedIds[0] as string;
+    await handle.db.execute(sql`insert into fee_invoices (id, school_id, student_id, installment, due_date, amount, concession, paid, status) values ('inv-qa-pay', 'sch-aasiom', ${kid}, 'QA due', '2027-01-31', 3000, 0, 0, 'PENDING')`);
+    const inv = (await parent.get(`/students/${kid}/profile`)).body.invoices.find((i: { amount: number; concession: number; paid: number }) => i.amount - i.concession - i.paid > 0);
+    expect(inv).toBeTruthy();
+    const r = await parent.post("/fees/payments", { invoiceId: inv.id, amount: 100, mode: "UPI" });
+    expect(r.status).toBe(403);
+    expect(String(r.body.message)).toMatch(/school office/i);
+  });
+
+  it("bills a class: preview first, then create, and never twice", async () => {
+    const acc = await as("accounts@aasiom.in"), teacher = await as("rakesh.joshi@aasiom.in");
+    const grade = (await acc.get("/academics/structure")).body.grades.find((g: { name: string }) => g.name === "Class 4");
+    const body = { gradeId: grade.id, annualAmount: 10001, installments: [{ name: "QA Term A", dueDate: "2027-01-15" }, { name: "QA Term B", dueDate: "2027-02-15" }] };
+    expect((await teacher.post("/fees/invoices/generate", body)).status).toBe(403);
+    expect((await acc.post("/fees/invoices/generate", { ...body, installments: [{ name: "Same", dueDate: "2027-01-01" }, { name: "same", dueDate: "2027-02-01" }] })).status).toBe(400);
+    const dry = (await acc.post("/fees/invoices/generate", { ...body, dryRun: true })).body;
+    expect(dry.students).toBeGreaterThan(0);
+    expect(dry.perInstallment).toEqual([5001, 5000]);
+    expect(dry.invoices).toBe(dry.students * 2);
+    const before = Number(((await handle.db.execute(sql`select count(*) as n from fee_invoices where installment like 'QA Term%'`)) as unknown as { rows: { n: string }[] }).rows[0].n);
+    expect(before).toBe(0);
+    const made = (await acc.post("/fees/invoices/generate", body)).body;
+    expect(made.invoices).toBe(dry.invoices);
+    const again = (await acc.post("/fees/invoices/generate", body)).body;
+    expect(again.invoices).toBe(0);
+    expect(again.skipped).toBe(dry.invoices);
+  });
+
+  it("adds and edits a fee item", async () => {
+    const acc = await as("accounts@aasiom.in");
+    const c = (await acc.post("/fees/components", { name: "Lab fee", amount: 1200, frequency: "ANNUAL", optional: true })).body;
+    expect(c.id).toBeTruthy();
+    expect((await acc.patch(`/fees/components/${c.id}`, { amount: 1500 })).body.amount).toBe(1500);
+  });
+});
+
+describe("QA: staff, library, exams, settings", () => {
+  it("decides a leave request and its linked approval together", async () => {
+    const principal = await as("principal@aasiom.in");
+    const lv = (await principal.get("/staff/leaves")).body.find((l: { id: string }) => l.id === "lv-1");
+    expect(lv.status).toBe("PENDING");
+    expect(lv.approvalId).toBe("ap-1");
+    expect((await principal.post("/staff/leaves/lv-1/decision", { decision: "APPROVED" })).status).toBe(201);
+    expect((await principal.post("/staff/leaves/lv-1/decision", { decision: "REJECTED" })).status).toBe(409);
+    const ap = (await principal.get("/approvals")).body.find((a: { id: string }) => a.id === "ap-1");
+    expect(ap.status).toBe("APPROVED");
+  });
+
+  it("issues a book by title (first free copy) and returns it", async () => {
+    const office = await as("office@aasiom.in");
+    const copies = (await office.get("/library/copies")).body as { bookId: string; status: string; accessionNo: string }[];
+    const free = copies.find((c) => c.status === "AVAILABLE")!;
+    const stu = (await office.get("/students?pageSize=50")).body.items.map((s: { id: string }) => s.id) as string[];
+    const loan = await office.post("/library/loans", { bookId: free.bookId, studentId: stu[30] });
+    expect(loan.status).toBe(201);
+    const issues = (await office.get("/library/issues")).body as { accessionNo?: string; returnedOn?: string | null }[];
+    expect(issues.some((i) => i.accessionNo && !i.returnedOn)).toBe(true);
+    expect((await office.post("/library/loans", { studentId: stu[30] })).status).toBe(400);
+  });
+
+  it("schedules an exam, opens marks entry and publishes; foundational classes are refused", async () => {
+    const principal = await as("principal@aasiom.in"), teacher = await as("rakesh.joshi@aasiom.in");
+    const st = (await principal.get("/academics/structure")).body;
+    const g = (n: string) => st.grades.find((x: { name: string }) => x.name === n).id;
+    const subs = st.subjects.slice(0, 2).map((x: { id: string }) => x.id);
+    expect((await principal.post("/exams", { name: "QA Test", term: "Term 2", startDate: "2027-01-10", endDate: "2027-01-12", maxMarks: 20, gradeIds: [g("Class 1")], subjectIds: subs })).status).toBe(400);
+    const ex = (await principal.post("/exams", { name: "QA Test", term: "Term 2", startDate: "2027-01-10", endDate: "2027-01-12", maxMarks: 20, gradeIds: [g("Class 7")], subjectIds: subs })).body;
+    expect(ex.status).toBe("SCHEDULED");
+    expect((await teacher.patch(`/exams/${ex.id}`, { status: "PUBLISHED" })).status).toBe(403);
+    expect((await principal.patch(`/exams/${ex.id}`, { status: "MARKS_ENTRY" })).body.status).toBe("MARKS_ENTRY");
+    expect((await principal.patch(`/exams/${ex.id}`, { status: "PUBLISHED" })).body.status).toBe("PUBLISHED");
+  });
+
+  it("lets every role read the school identity and the admin rename the school", async () => {
+    const admin = await as("admin@aasiom.in"), parent = await as("parent@mail.com");
+    expect((await admin.put("/settings/school", { name: "International Olympiad School" })).body.name).toBe("International Olympiad School");
+    expect((await parent.get("/settings/school")).body.name).toBe("International Olympiad School");
+    expect((await parent.put("/settings/school", { name: "Hacked" })).status).toBe(403);
+  });
+});
+
+describe("QA: honest numbers with no data", () => {
+  it("reports today's attendance as not marked when nothing was marked today", async () => {
+    const admin = await as("admin@aasiom.in");
+    await handle.db.execute(sql`delete from attendance_entries where date = (now() at time zone 'Asia/Kolkata')::date`);
+    const d = (await admin.get("/dashboard/summary")).body;
+    expect(d.attendanceToday).toBeNull();
+    expect(typeof d.staffOnLeaveToday).toBe("number");
+  });
+
+  it("flags students with no attendance and no bills, and lists them in class order", async () => {
+    const admin = await as("admin@aasiom.in");
+    const kid = (await admin.get("/students?pageSize=1")).body.items[0];
+    await handle.db.execute(sql`delete from attendance_entries where student_id = ${kid.id}`);
+    await handle.db.execute(sql`delete from payments where student_id = ${kid.id}`);
+    await handle.db.execute(sql`delete from fee_invoices where student_id = ${kid.id}`);
+    const again = (await admin.get(`/students/${kid.id}`)).body;
+    expect(again.attendanceMarked).toBe(false);
+    expect(again.feeBilled).toBe(false);
+    const all = (await admin.get("/students?pageSize=2000")).body.items as { className: string; enrollment?: { rollNumber: number; gradeId: string } }[];
+    const order = (await admin.get("/academics/structure")).body.grades.reduce((m: Record<string, number>, x: { id: string; displayOrder: number }) => ({ ...m, [x.id]: x.displayOrder }), {});
+    const keys = all.filter((s) => s.enrollment).map((s) => order[s.enrollment!.gradeId]);
+    expect(keys).toEqual([...keys].sort((a, b) => a - b));
+  });
+});

@@ -4,12 +4,16 @@ import { useMemo, useState } from "react";
 import { BookOpen, Briefcase, CalendarOff, Check, Download, GraduationCap, Mail, Phone, Plus, Search, Users, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useApi, useDebounced } from "@/lib/hooks";
-import { downloadCsv, fmtDate } from "@/lib/utils";
+import { downloadCsv, fmtDate, todayIso } from "@/lib/utils";
+import type { StaffCreateInput } from "@/lib/types";
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, StatCard, Tabs } from "@/components/ui";
-import { useToast } from "@/components/ui/toast";
+import { useAction } from "@/components/ui/toast";
 
 export default function StaffPage() {
-  const toast = useToast();
+  const { run, busy } = useAction();
+  const blank = (): StaffCreateInput => ({ fullName: "", staffCode: "", gender: "F", joiningDate: todayIso(), canTeach: true, employmentType: "PERMANENT" });
+  const [f, setF] = useState<StaffCreateInput>(blank);
+  const desig = useApi(() => api.staff.designations());
   const [tab, setTab] = useState<"directory" | "departments" | "leave">("directory");
   const [q, setQ] = useState("");
   const [dep, setDep] = useState("");
@@ -107,8 +111,8 @@ export default function StaffPage() {
                 <td className="text-muted">{l.reason}</td>
                 <td><Badge tone={l.status === "APPROVED" ? "success" : l.status === "REJECTED" ? "danger" : "warning"} dot>{l.status.toLowerCase()}</Badge></td>
                 <td className="text-right">{l.status === "PENDING" && <div className="inline-flex gap-1.5">
-                  <Button size="sm" variant="success" onClick={() => { l.status = "APPROVED"; leaves.setData([...leaves.data!]); toast({ kind: "success", title: "Leave approved" }); }}><Check className="h-3.5 w-3.5" /></Button>
-                  <Button size="sm" variant="outline" onClick={() => { l.status = "REJECTED"; leaves.setData([...leaves.data!]); toast({ kind: "info", title: "Leave rejected" }); }}><X className="h-3.5 w-3.5" /></Button>
+                  <Button size="sm" variant="success" disabled={busy} aria-label="Approve leave" onClick={async () => { if (await run(() => api.admin.decideLeave(l.id, "APPROVED"), { title: "Leave approved" })) leaves.reload(); }}><Check className="h-3.5 w-3.5" /></Button>
+                  <Button size="sm" variant="outline" disabled={busy} aria-label="Reject leave" onClick={async () => { if (await run(() => api.admin.decideLeave(l.id, "REJECTED"), { title: "Leave rejected" })) leaves.reload(); }}><X className="h-3.5 w-3.5" /></Button>
                 </div>}</td>
               </tr>
             ))}</tbody>
@@ -117,17 +121,23 @@ export default function StaffPage() {
       )}
 
       <Modal open={adding} onClose={() => setAdding(false)} title="Add staff member" subtitle="Creates a staff record. Portal access is granted separately in Settings → Users." size="lg"
-        footer={<><Button variant="outline" onClick={() => setAdding(false)}>Cancel</Button><Button onClick={() => { setAdding(false); toast({ kind: "success", title: "Staff record created" }); }}>Save staff</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setAdding(false)}>Cancel</Button><Button loading={busy} disabled={!f.fullName.trim() || !f.staffCode.trim() || !f.joiningDate}
+          onClick={async () => {
+            const clean = Object.fromEntries(Object.entries({ ...f, fullName: f.fullName.trim(), staffCode: f.staffCode.trim() }).filter(([, v]) => v !== "" && v !== undefined)) as unknown as StaffCreateInput;
+            if (await run(() => api.admin.createStaff(clean), { title: "Staff record created", description: f.fullName })) { setAdding(false); setF(blank()); list.reload(); all.reload(); }
+          }}>Save staff</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Full name" className="sm:col-span-2"><Input placeholder="e.g. Sneha Kulkarni" /></Field>
-          <Field label="Staff code" hint="Unique within the school"><Input defaultValue="AES-0135" /></Field>
-          <Field label="Joining date"><Input type="date" defaultValue="2026-11-09" /></Field>
-          <Field label="Department"><Select>{deps.data?.map((d) => <option key={d.id}>{d.name}</option>)}</Select></Field>
-          <Field label="Designation"><Select><option>Teacher</option><option>Assistant Teacher</option><option>Senior Teacher</option><option>Office Clerk</option></Select></Field>
-          <Field label="Employment type"><Select><option>PERMANENT</option><option>CONTRACT</option><option>VISITING</option></Select></Field>
-          <Field label="Can teach"><Select><option>Yes</option><option>No</option></Select></Field>
-          <Field label="Phone"><Input placeholder="+91" /></Field>
-          <Field label="Email"><Input type="email" placeholder="name@aasiom.in" /></Field>
+          <Field label="Full name" className="sm:col-span-2"><Input placeholder="e.g. Sneha Kulkarni" value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} /></Field>
+          <Field label="Staff code" hint="Unique within the school"><Input placeholder="e.g. IOS-T-014" value={f.staffCode} onChange={(e) => setF({ ...f, staffCode: e.target.value })} /></Field>
+          <Field label="Joining date"><Input type="date" value={f.joiningDate} onChange={(e) => setF({ ...f, joiningDate: e.target.value })} /></Field>
+          <Field label="Gender"><Select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value as "M" | "F" })}><option value="F">Female</option><option value="M">Male</option></Select></Field>
+          <Field label="Department"><Select value={f.departmentId ?? ""} onChange={(e) => setF({ ...f, departmentId: e.target.value || undefined })}><option value="">—</option>{deps.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></Field>
+          <Field label="Designation"><Select value={f.designationId ?? ""} onChange={(e) => setF({ ...f, designationId: e.target.value || undefined })}><option value="">—</option>{desig.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></Field>
+          <Field label="Employment type"><Select value={f.employmentType} onChange={(e) => setF({ ...f, employmentType: e.target.value as StaffCreateInput["employmentType"] })}><option value="PERMANENT">Permanent</option><option value="CONTRACT">Contract</option><option value="PART_TIME">Part-time</option><option value="VISITING">Visiting</option></Select></Field>
+          <Field label="Can teach"><Select value={f.canTeach ? "y" : "n"} onChange={(e) => setF({ ...f, canTeach: e.target.value === "y" })}><option value="y">Yes</option><option value="n">No</option></Select></Field>
+          <Field label="Qualification"><Input placeholder="e.g. M.Sc. B.Ed." value={f.qualification ?? ""} onChange={(e) => setF({ ...f, qualification: e.target.value })} /></Field>
+          <Field label="Phone"><Input placeholder="10-digit mobile" value={f.phone ?? ""} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+          <Field label="Email"><Input type="email" placeholder="name@school.in" value={f.email ?? ""} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
         </div>
       </Modal>
     </>

@@ -3,25 +3,60 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Bell, CalendarClock, Check, ChevronDown, ChevronsLeft, ChevronsRight, CircleUserRound, CreditCard, FileCheck2,
+  Bell, CalendarClock, Check, ChevronDown, ChevronsLeft, ChevronsRight, CircleUserRound, FileCheck2,
   LogOut, Menu, Repeat2, Search, ShieldAlert, Sparkles, X,
 } from "lucide-react";
 import { navFor } from "@/lib/nav";
 import { ROLE_LABEL, useAuth } from "@/lib/auth";
-import { USE_MOCK } from "@/lib/api";
+import { api, USE_MOCK } from "@/lib/api";
+import { useApi, useAcademicYear } from "@/lib/hooks";
 import type { Role } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, fmtDate, todayIso } from "@/lib/utils";
 import { Avatar } from "@/components/ui";
 import { Logo } from "./Logo";
 import { ThemeToggle } from "./ThemeToggle";
 import { CommandPalette } from "./CommandPalette";
 
-const BADGES = { approvals: 6, admissions: 12 };
+/** Live counts for the sidebar badges: pending approvals and new admission enquiries (only for roles that see those pages). */
+function useBadges(role?: Role) {
+  const mgmt = role === "SCHOOL_ADMIN" || role === "PRINCIPAL";
+  const ap = useApi(() => (mgmt ? api.approvals.list() : Promise.resolve([])), [mgmt]);
+  const ad = useApi(() => (mgmt || role === "STAFF" ? api.admissions.list() : Promise.resolve([])), [mgmt, role]);
+  return {
+    approvals: ap.data?.filter((a) => a.status === "PENDING").length ?? 0,
+    admissions: ad.data?.filter((a) => a.stage === "INQUIRY").length ?? 0,
+  };
+}
+
+/** Current academic year, how far into it we are, and the next calendar date (holiday, exam, event). */
+function TermCard() {
+  const st = useApi(() => api.academics.structure());
+  const ev = useApi(() => api.calendar.events());
+  const today = todayIso();
+  const y = st.data?.years.find((x) => x.isCurrent);
+  if (!y) return null;
+  const day = 864e5, t = Date.parse(today), a = Date.parse(y.startDate), b = Date.parse(y.endDate);
+  const weeks = Math.max(1, Math.ceil((b - a + day) / (7 * day)));
+  const week = Math.min(weeks, Math.max(0, Math.floor((t - a) / (7 * day)) + 1));
+  const pct = Math.min(100, Math.max(0, Math.round((100 * (t - a)) / (b - a || 1))));
+  const next = ev.data?.filter((e) => (e.endDate ?? e.date) >= today).sort((p, q) => (p.date < q.date ? -1 : 1))[0];
+  return (
+    <div className="mx-3 mb-3 overflow-hidden rounded-2xl bg-gradient-to-br from-brand to-brand-2 p-4 text-white">
+      <div className="flex items-center gap-2 text-xs font-semibold"><Sparkles className="h-4 w-4 text-amber-300" /> AY {y.label}</div>
+      <p className="mt-2 text-[11px] leading-relaxed text-white/70">
+        {t < a ? `Starts ${fmtDate(y.startDate, { day: "numeric", month: "short" })}` : t > b ? "Year has ended" : `Week ${week} of ${weeks}`}
+        {next && <> · {next.date <= today ? "Now" : "Next"}: {next.title}{next.date > today && `, ${fmtDate(next.date, { day: "numeric", month: "short" })}`}</>}
+      </p>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full bg-gradient-to-r from-emerald-300 to-sky-300" style={{ width: `${pct}%` }} /></div>
+    </div>
+  );
+}
 
 function Sidebar({ collapsed, onToggle, mobile, onNavigate }: { collapsed: boolean; onToggle?: () => void; mobile?: boolean; onNavigate?: () => void }) {
   const { user } = useAuth();
   const pathname = usePathname();
   const groups = useMemo(() => navFor(user!.role), [user]);
+  const BADGES = useBadges(user?.role);
   return (
     <aside className={cn("flex h-full flex-col border-r bg-surface", mobile ? "w-72" : collapsed ? "w-[76px]" : "w-[264px]", "transition-[width] duration-300")}>
       <div className={cn("flex h-16 shrink-0 items-center border-b px-4", collapsed && !mobile ? "justify-center" : "justify-between")}>
@@ -38,7 +73,7 @@ function Sidebar({ collapsed, onToggle, mobile, onNavigate }: { collapsed: boole
             <ul className="space-y-0.5">
               {g.items.map((it) => {
                 const active = pathname === it.href || pathname.startsWith(it.href + "/");
-                const badge = it.badgeKey ? BADGES[it.badgeKey] : undefined;
+                const badge = it.badgeKey ? BADGES[it.badgeKey] || undefined : undefined;
                 return (
                   <li key={it.href}>
                     <Link
@@ -65,13 +100,7 @@ function Sidebar({ collapsed, onToggle, mobile, onNavigate }: { collapsed: boole
         ))}
       </nav>
 
-      {!(collapsed && !mobile) && (
-        <div className="mx-3 mb-3 overflow-hidden rounded-2xl bg-gradient-to-br from-brand to-brand-2 p-4 text-white">
-          <div className="flex items-center gap-2 text-xs font-semibold"><Sparkles className="h-4 w-4 text-amber-300" /> AY 2026-27 · Term 2</div>
-          <p className="mt-2 text-[11px] leading-relaxed text-white/70">Week 22 of 46 · Diwali vacation starts Monday.</p>
-          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/15"><div className="h-full w-[48%] rounded-full bg-gradient-to-r from-emerald-300 to-sky-300" /></div>
-        </div>
-      )}
+      {!(collapsed && !mobile) && <TermCard />}
       {onToggle && (
         <button onClick={onToggle} className="flex h-12 shrink-0 items-center justify-center gap-2 border-t text-xs font-semibold text-muted hover:text-fg" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
           {collapsed ? <ChevronsRight className="h-4 w-4" /> : <><ChevronsLeft className="h-4 w-4" /> Collapse</>}
@@ -81,46 +110,56 @@ function Sidebar({ collapsed, onToggle, mobile, onNavigate }: { collapsed: boole
   );
 }
 
-const NOTIFS = [
-  { icon: ShieldAlert, tone: "text-danger bg-danger-soft", title: "Fee concession needs approval", body: "25% for Sharvari Pawar · ₹9,000", time: "2h", unread: true },
-  { icon: FileCheck2, tone: "text-primary bg-primary-soft", title: "Unit Test 2 — Class 9 ready to publish", body: "Marks entry 100% complete", time: "3h", unread: true },
-  { icon: CreditCard, tone: "text-success bg-success-soft", title: "₹48,500 collected today", body: "14 payments · 9 via UPI", time: "4h", unread: true },
-  { icon: CalendarClock, tone: "text-warning bg-warning-soft", title: "Marks entry closes 12 Nov", body: "41% of Unit Test 2 marks pending", time: "1d", unread: false },
-];
-
+/** Bell: things that need the user's attention, from live data — approvals and enquiries for the office, latest notices for everyone. */
 function Notifications() {
+  const { user } = useAuth();
+  const role = user?.role;
+  const badges = useBadges(role);
+  const notices = useApi(() => api.notices.list());
   const [open, setOpen] = useState(false);
-  const [read, setRead] = useState(false);
+  const [seen, setSeen] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const key = `notices-seen:${user?.id ?? ""}`;
+  useEffect(() => { try { setSeen(localStorage.getItem(key) ?? ""); } catch { /* storage unavailable */ } }, [key]);
   useEffect(() => {
     const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, []);
+  const latest = [...(notices.data ?? [])].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)).slice(0, 6);
+  const newest = latest[0] ? `${latest[0].date}|${latest[0].id}` : "";
+  const isNew = (n: { date: string; id: string }) => !seen || `${n.date}|${n.id}` > seen;
+  const items = [
+    ...(badges.approvals ? [{ href: "/approvals", icon: ShieldAlert, tone: "text-danger bg-danger-soft", title: `${badges.approvals} approval${badges.approvals > 1 ? "s" : ""} waiting`, body: "Leave, concessions and other requests", unread: true }] : []),
+    ...(badges.admissions ? [{ href: "/admissions", icon: FileCheck2, tone: "text-primary bg-primary-soft", title: `${badges.admissions} new admission enquir${badges.admissions > 1 ? "ies" : "y"}`, body: "Call the parents back", unread: true }] : []),
+    ...latest.map((n) => ({ href: "/communication", icon: CalendarClock, tone: "text-warning bg-warning-soft", title: n.title, body: `${fmtDate(n.date)} · ${n.author}`, unread: isNew(n) })),
+  ];
+  const dot = items.some((n) => n.unread);
+  const markRead = () => { setSeen(newest); try { localStorage.setItem(key, newest); } catch { /* storage unavailable */ } };
   return (
     <div className="relative" ref={ref}>
       <button onClick={() => setOpen((o) => !o)} className="relative grid h-9 w-9 place-items-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-fg" aria-label="Notifications">
         <Bell className="h-[18px] w-[18px]" />
-        {!read && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-danger ring-2 ring-surface" />}
+        {dot && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-danger ring-2 ring-surface" />}
       </button>
       {open && (
         <div className="absolute right-0 top-11 z-50 w-[min(380px,calc(100vw-2rem))] animate-scale-in overflow-hidden rounded-2xl border bg-surface shadow-lift">
           <div className="flex items-center justify-between border-b px-4 py-3">
             <p className="font-semibold">Notifications</p>
-            <button onClick={() => setRead(true)} className="flex items-center gap-1 text-xs font-semibold text-primary"><Check className="h-3.5 w-3.5" /> Mark all read</button>
+            {latest.some(isNew) && <button onClick={markRead} className="flex items-center gap-1 text-xs font-semibold text-primary"><Check className="h-3.5 w-3.5" /> Mark notices read</button>}
           </div>
           <ul className="max-h-96 overflow-y-auto">
-            {NOTIFS.map((n, i) => (
-              <li key={i} className="flex gap-3 border-b px-4 py-3 last:border-0 hover:bg-surface-2">
-                <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl", n.tone)}><n.icon className="h-4 w-4" /></span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{n.title}</p>
-                  <p className="text-xs text-muted">{n.body}</p>
-                </div>
-                <div className="flex flex-col items-end gap-1">
-                  <span className="text-[11px] text-subtle">{n.time}</span>
-                  {n.unread && !read && <span className="h-2 w-2 rounded-full bg-primary" />}
-                </div>
+            {!items.length && <li className="px-4 py-8 text-center text-sm text-muted">{notices.data ? "Nothing new." : "Loading…"}</li>}
+            {items.map((n, i) => (
+              <li key={i} className="border-b last:border-0">
+                <Link href={n.href} onClick={() => setOpen(false)} className="flex gap-3 px-4 py-3 hover:bg-surface-2">
+                  <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl", n.tone)}><n.icon className="h-4 w-4" /></span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{n.title}</p>
+                    <p className="text-xs text-muted">{n.body}</p>
+                  </div>
+                  {n.unread && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />}
+                </Link>
               </li>
             ))}
           </ul>
@@ -182,6 +221,7 @@ function UserMenu() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const ay = useAcademicYear();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -215,7 +255,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
             <span className="hidden items-center gap-1.5 rounded-xl border bg-surface-2 px-3 py-1.5 text-xs font-semibold text-muted xl:flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-success" /> AY 2026-27
+              <span className="h-1.5 w-1.5 rounded-full bg-success" /> {ay ? `AY ${ay}` : "…"}
             </span>
             {USE_MOCK && <span className="hidden rounded-xl bg-warning-soft px-2.5 py-1.5 text-[11px] font-bold text-warning md:inline" title="Running on demo data — no backend connected">DEMO DATA</span>}
             <ThemeToggle />
