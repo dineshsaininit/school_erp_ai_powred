@@ -4,11 +4,12 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { type AppConfig } from "../../config";
 import { AuditService } from "../../common/audit.service";
 import type { RequestCtx, Role } from "../../common/context";
-import { badRequest, tooMany, unauthorized } from "../../common/errors";
+import { ApiException, badRequest, tooMany, unauthorized } from "../../common/errors";
 import { newId } from "../../common/util";
 import { DB, type Db } from "../../database/db";
-import { schoolMemberships, schools, sessions, userStudentLinks, users } from "../../database/schema";
+import { loginFailures, schoolMemberships, schools, sessions, userRecoveryCodes, userStudentLinks, users } from "../../database/schema";
 import { hashPassword, hashToken, newSessionToken, passwordProblem, verifyPassword } from "./password";
+import { newRecoveryCodes, newTotpSecret, normalizeRecovery, otpauthUrl, verifyTotp } from "./totp";
 
 export const APP_CONFIG = Symbol("APP_CONFIG");
 
@@ -16,31 +17,43 @@ export const APP_CONFIG = Symbol("APP_CONFIG");
 export const DEMO_PASSWORDS = () => ["Aasiom@2026", process.env.SEED_DEMO_PASSWORD ?? ""].filter(Boolean);
 
 export interface SessionUser {
-  id: string; name: string; email: string; role: Role; title: string; linkedIds?: string[];
+  id: string; name: string; email: string; phone?: string; role: Role; title: string; linkedIds?: string[];
+  /** The office set a temporary password: the app shows only the change-password screen until it is changed. */
+  mustChangePassword?: boolean;
+  /** Two-step sign-in is on for this account. */
+  twoStep?: boolean;
 }
 
-/** In-memory failure counter: `max` failures inside the window block that key until the oldest one ages out. */
+/** "Email or mobile number" as typed at sign-in, normalised. Mobile numbers keep their last 10 digits. */
+export function parseLogin(raw: string): { email: string } | { phone: string } | null {
+  const v = raw.trim();
+  if (v.includes("@")) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? { email: v.toLowerCase() } : null;
+  const d = v.replace(/\D/g, "");
+  const ten = d.length === 12 && d.startsWith("91") ? d.slice(2) : d.length === 11 && d.startsWith("0") ? d.slice(1) : d;
+  return /^[6-9]\d{9}$/.test(ten) ? { phone: ten } : null;
+}
+
+/**
+ * Failure counter kept in the database (table login_failures), so limits survive restarts and deploys:
+ * `max` failures inside the window block that key until the oldest one ages out.
+ */
 class LoginThrottle {
-  private failures = new Map<string, number[]>();
-  constructor(private windowMs: number) {}
-  private recent(key: string, now: number) {
-    const xs = (this.failures.get(key) ?? []).filter((t) => now - t < this.windowMs);
-    if (xs.length) this.failures.set(key, xs); else this.failures.delete(key);
-    return xs;
-  }
+  constructor(private db: Db, private windowMs: number) {}
   /** Minutes left before `key` may try again, or 0. */
-  lockedFor(key: string, max: number, now = Date.now()): number {
-    const xs = this.recent(key, now);
-    return xs.length >= max ? Math.max(1, Math.ceil((xs[xs.length - max] + this.windowMs - now) / 60000)) : 0;
+  async lockedFor(key: string, max: number, now = Date.now()): Promise<number> {
+    const since = new Date(now - this.windowMs);
+    const rows = await this.db.select({ at: loginFailures.at }).from(loginFailures)
+      .where(and(eq(loginFailures.bucket, key), sql`${loginFailures.at} > ${since}`)).orderBy(sql`${loginFailures.at} desc`).limit(max);
+    if (rows.length < max) return 0;
+    const oldest = rows[max - 1].at.getTime();
+    return Math.max(1, Math.ceil((oldest + this.windowMs - now) / 60000));
   }
-  fail(key: string, max: number, now = Date.now()) {
-    const xs = this.recent(key, now);
-    xs.push(now);
-    this.failures.set(key, xs.slice(-max));
-    // Keep memory bounded when someone sprays many made-up emails.
-    if (this.failures.size > 20_000) for (const k of [...this.failures.keys()]) this.recent(k, now);
+  async fail(key: string) {
+    await this.db.insert(loginFailures).values({ bucket: key, at: new Date() });
+    // Housekeeping: now and then drop rows older than the window.
+    if (Math.random() < 0.05) await this.db.delete(loginFailures).where(sql`${loginFailures.at} < ${new Date(Date.now() - this.windowMs)}`);
   }
-  clear(key: string) { this.failures.delete(key); }
+  async clear(key: string) { await this.db.delete(loginFailures).where(eq(loginFailures.bucket, key)); }
 }
 
 /**
@@ -79,32 +92,35 @@ export class AuthService {
   private readonly devices: DeviceTrust;
 
   constructor(@Inject(DB) private readonly db: Db, @Inject(APP_CONFIG) private readonly cfg: AppConfig, private readonly audit: AuditService) {
-    this.throttle = new LoginThrottle(cfg.loginWindowMinutes * 60_000);
+    this.throttle = new LoginThrottle(db, cfg.loginWindowMinutes * 60_000);
     this.devices = new DeviceTrust(cfg.deviceSecret, cfg.databaseUrl);
   }
 
   /** Lets an account that was slowed down by wrong passwords from unknown devices sign in again (office password reset). */
-  unlockAccount(email: string) { this.throttle.clear(`acct:${email.trim().toLowerCase()}`); }
+  async unlockAccount(userId: string) { await this.throttle.clear(`acct:${userId}`); }
 
   /**
-   * Credential sign-in. Returns the session token (for the cookie), the session user and the new value of the
-   * known-device cookie. `deviceCookie` is the browser's current known-device cookie, if any.
+   * Credential sign-in with an email or a mobile number. Returns the session token (for the cookie), the session
+   * user and the new value of the known-device cookie. `deviceCookie` is the browser's current known-device cookie.
+   * When two-step sign-in is on, `otp` must be the authenticator code or an unused recovery code.
    */
-  async signIn(email: string, password: string, role: Role | undefined, ip?: string, userAgent?: string, deviceCookie?: string) {
-    const key = email.trim().toLowerCase();
-    const [row] = await this.db
+  async signIn(login: string, password: string, role: Role | undefined, ip?: string, userAgent?: string, deviceCookie?: string, otp?: string) {
+    const id = parseLogin(login);
+    const key = id ? ("email" in id ? id.email : id.phone) : login.trim().toLowerCase().slice(0, 200);
+    const [row] = id ? await this.db
       .select({ user: users, membership: schoolMemberships })
       .from(users)
       .innerJoin(schoolMemberships, eq(schoolMemberships.userId, users.id))
       .innerJoin(schools, eq(schools.id, schoolMemberships.schoolId))
-      .where(and(sql`lower(${users.email}) = ${key}`, eq(schoolMemberships.status, "ACTIVE"), eq(schools.status, "ACTIVE")))
-      .limit(1);
+      .where(and("email" in id ? sql`lower(${users.email}) = ${id.email}` : eq(users.phone, id.phone), eq(schoolMemberships.status, "ACTIVE"), eq(schools.status, "ACTIVE")))
+      .limit(1) : [];
 
-    // A browser that has signed in to this account before has its own small limit; everyone else shares the account's.
+    // A browser that has signed in to this account before has its own small limit; everyone else shares the account's
+    // (keyed by the account, so its email and its mobile number share one limit).
     const known = row ? this.devices.parse(deviceCookie).find((e) => e.uid === row.user.id) : undefined;
-    const bucket = known ? `dev:${known.uid}:${known.nonce}` : `acct:${key}`;
+    const bucket = known ? `dev:${known.uid}:${known.nonce}` : `acct:${row?.user.id ?? key}`;
     const max = known ? this.cfg.loginMaxFailures : this.cfg.loginAccountMaxFailures;
-    const locked = this.throttle.lockedFor(bucket, max);
+    const locked = await this.throttle.lockedFor(bucket, max);
     if (locked) {
       throw tooMany(`Too many failed attempts. Try again in ${locked} minute${locked === 1 ? "" : "s"}${known ? "" : ", or sign in on a device you have used before. The school office can also reset your password"}.`);
     }
@@ -112,17 +128,25 @@ export class AuthService {
     const ok = await verifyPassword(password, row?.user.passwordHash);
     // One generic message for every failure so the response does not reveal which part was wrong.
     if (!row || !ok || row.user.status !== "ACTIVE" || (role && row.membership.role !== role)) {
-      this.throttle.fail(bucket, max);
+      await this.throttle.fail(bucket);
       this.log.warn(`Failed sign-in for ${key} from ${ip ?? "?"}${known ? " (known device)" : ""}`);
-      throw unauthorized("Email, password or role is incorrect");
+      throw unauthorized("Email / mobile number or password is incorrect");
     }
-    // The account-wide count is not reset here: a stranger's guesses still count after the owner signs in elsewhere.
-    if (known) this.throttle.clear(bucket);
     // The published demo password is never accepted on the live site, even if an account still has it.
     if (this.cfg.nodeEnv === "production" && DEMO_PASSWORDS().includes(password)) {
       this.log.warn(`Blocked demo-password sign-in for ${key}`);
       throw unauthorized("This account still has the demo password. Ask the school office to set a new one in Settings → Users.");
     }
+    // Second step: the authenticator code (or a recovery code) once the password is right.
+    if (row.user.totpEnabledAt && row.user.totpSecret) {
+      if (!otp?.trim()) throw new ApiException(401, "OTP_REQUIRED", "Enter the 6-digit code from your authenticator app.");
+      if (!(await this.checkSecondStep(row.user.id, row.user.totpSecret, row.user.totpLastStep, otp))) {
+        await this.throttle.fail(bucket);
+        throw new ApiException(401, "OTP_INVALID", "That code is not right. Use the current code from your authenticator app, or a recovery code.");
+      }
+    }
+    // The account-wide count is not reset here: a stranger's guesses still count after the owner signs in elsewhere.
+    if (known) await this.throttle.clear(bucket);
 
     const token = newSessionToken();
     const now = new Date();
@@ -142,6 +166,78 @@ export class AuthService {
   }
 
   /** Looks up a live session for a raw token. Returns null when missing, revoked, expired or idle too long. */
+  /** Authenticator code (no replay) or an unused recovery code. Uses the code up on success. */
+  private async checkSecondStep(userId: string, secret: string, lastStep: number | null, otp: string) {
+    const step = verifyTotp(secret, otp, lastStep);
+    if (step != null) {
+      // Conditional update: two requests racing with the same code cannot both win.
+      const won = await this.db.update(users).set({ totpLastStep: step })
+        .where(and(eq(users.id, userId), sql`(${users.totpLastStep} is null or ${users.totpLastStep} < ${step})`)).returning({ id: users.id });
+      return won.length > 0;
+    }
+    const code = normalizeRecovery(otp);
+    if (code.length !== 8) return false;
+    const codes = await this.db.select().from(userRecoveryCodes).where(and(eq(userRecoveryCodes.userId, userId), isNull(userRecoveryCodes.usedAt)));
+    for (const c of codes) {
+      if (await verifyPassword(code, c.codeHash)) {
+        const used = await this.db.update(userRecoveryCodes).set({ usedAt: new Date() }).where(and(eq(userRecoveryCodes.id, c.id), isNull(userRecoveryCodes.usedAt))).returning({ id: userRecoveryCodes.id });
+        return used.length > 0;
+      }
+    }
+    return false;
+  }
+
+  /* ----- two-step sign-in management (the user's own account) ----- */
+
+  /** Starts setup: a new secret the user adds to their authenticator app. Not active until confirmed with a code. */
+  async twoStepSetup(ctx: RequestCtx) {
+    const [u] = await this.db.select().from(users).where(eq(users.id, ctx.userId));
+    if (u.totpEnabledAt) throw badRequest("Two-step sign-in is already on");
+    const secret = newTotpSecret();
+    await this.db.update(users).set({ totpSecret: secret, totpLastStep: null }).where(eq(users.id, ctx.userId));
+    const [school] = await this.db.select({ name: schools.name }).from(schools).where(eq(schools.id, ctx.schoolId));
+    const account = u.email ?? u.phone ?? u.fullName;
+    return { secret, otpauthUrl: otpauthUrl(secret, account, school?.name ?? "School OS"), account };
+  }
+
+  /** Confirms setup with a current code; returns ten recovery codes, shown once. */
+  async twoStepEnable(ctx: RequestCtx, code: string) {
+    const [u] = await this.db.select().from(users).where(eq(users.id, ctx.userId));
+    if (u.totpEnabledAt) throw badRequest("Two-step sign-in is already on");
+    if (!u.totpSecret) throw badRequest("Start the setup first");
+    const step = verifyTotp(u.totpSecret, code, null);
+    if (step == null) throw badRequest("That code is not right. Check the time on your phone and try the current code.");
+    const codes = newRecoveryCodes();
+    const hashes = await Promise.all(codes.map((c) => hashPassword(normalizeRecovery(c))));
+    await this.db.transaction(async (tx) => {
+      await tx.update(users).set({ totpEnabledAt: new Date(), totpLastStep: step }).where(eq(users.id, ctx.userId));
+      await tx.delete(userRecoveryCodes).where(eq(userRecoveryCodes.userId, ctx.userId));
+      await tx.insert(userRecoveryCodes).values(hashes.map((h) => ({ id: newId("rc"), userId: ctx.userId, codeHash: h })));
+      await this.audit.record(tx, ctx, "UPDATE", "user", ctx.userId, "Turned on two-step sign-in");
+    });
+    return { recoveryCodes: codes };
+  }
+
+  /** Turns it off: needs the password and a current code (or a recovery code). */
+  async twoStepDisable(ctx: RequestCtx, password: string, code: string) {
+    const [u] = await this.db.select().from(users).where(eq(users.id, ctx.userId));
+    if (!u.totpEnabledAt || !u.totpSecret) throw badRequest("Two-step sign-in is not on");
+    if (!(await verifyPassword(password, u.passwordHash)) || !(await this.checkSecondStep(u.id, u.totpSecret, u.totpLastStep, code))) {
+      await this.throttle.fail(`pw:${ctx.userId}`);
+      throw badRequest("The password or the code is not right");
+    }
+    await this.clearTwoStep(ctx, ctx.userId, "Turned off two-step sign-in");
+  }
+
+  /** Removes two-step sign-in from an account (the user themself, or the office when a phone is lost). */
+  async clearTwoStep(ctx: Pick<RequestCtx, "schoolId" | "userId" | "name"> & { ip?: string }, userId: string, note: string) {
+    await this.db.transaction(async (tx) => {
+      await tx.update(users).set({ totpSecret: null, totpEnabledAt: null, totpLastStep: null }).where(eq(users.id, userId));
+      await tx.delete(userRecoveryCodes).where(eq(userRecoveryCodes.userId, userId));
+      await this.audit.record(tx, ctx, "UPDATE", "user", userId, note);
+    });
+  }
+
   async resolve(token: string, viaCookie: boolean, ip?: string): Promise<RequestCtx | null> {
     if (!token || token.length > 200) return null;
     const [row] = await this.db
@@ -168,25 +264,25 @@ export class AuthService {
       : [];
     return {
       sessionId: row.session.id, schoolId: row.session.schoolId, userId: row.user.id, name: row.user.fullName,
-      email: row.user.email, role, title: row.membership.title, staffId: row.membership.staffId ?? undefined,
-      studentIds, ip, viaCookie,
+      email: row.user.email ?? "", phone: row.user.phone ?? undefined, role, title: row.membership.title, staffId: row.membership.staffId ?? undefined,
+      studentIds, ip, viaCookie, mustChangePassword: row.user.mustChangePassword, twoStep: !!row.user.totpEnabledAt,
     };
   }
 
   /** A signed-in user changes their own password. Other sessions of this user are signed out; this one stays. */
   async changePassword(ctx: RequestCtx, current: string, next: string) {
     const bucket = `pw:${ctx.userId}`, max = this.cfg.loginMaxFailures;
-    const locked = this.throttle.lockedFor(bucket, max);
+    const locked = await this.throttle.lockedFor(bucket, max);
     if (locked) throw tooMany(`Too many wrong passwords. Try again in ${locked} minute${locked === 1 ? "" : "s"}.`);
     const [u] = await this.db.select().from(users).where(eq(users.id, ctx.userId));
-    if (!u || !(await verifyPassword(current, u.passwordHash))) { this.throttle.fail(bucket, max); throw badRequest("Your current password is not correct"); }
-    this.throttle.clear(bucket);
+    if (!u || !(await verifyPassword(current, u.passwordHash))) { await this.throttle.fail(bucket); throw badRequest("Your current password is not correct"); }
+    await this.throttle.clear(bucket);
     const problem = passwordProblem(next);
     if (problem) throw badRequest(problem);
     if (current === next) throw badRequest("Choose a password different from the current one");
     const passwordHash = await hashPassword(next);
     await this.db.transaction(async (tx) => {
-      await tx.update(users).set({ passwordHash }).where(eq(users.id, ctx.userId));
+      await tx.update(users).set({ passwordHash, mustChangePassword: false }).where(eq(users.id, ctx.userId));
       await tx.update(sessions).set({ revokedAt: new Date() })
         .where(and(eq(sessions.userId, ctx.userId), isNull(sessions.revokedAt), sql`${sessions.id} <> ${ctx.sessionId}`));
       await this.audit.record(tx, ctx, "UPDATE", "user", ctx.userId, "Changed own password");
@@ -202,6 +298,9 @@ export class AuthService {
 
   toSessionUser(ctx: RequestCtx): SessionUser {
     const linkedIds = ctx.role === "TEACHER" ? (ctx.staffId ? [ctx.staffId] : []) : ctx.role === "PARENT" || ctx.role === "STUDENT" ? ctx.studentIds : undefined;
-    return { id: ctx.userId, name: ctx.name, email: ctx.email, role: ctx.role, title: ctx.title, ...(linkedIds ? { linkedIds } : {}) };
+    return {
+      id: ctx.userId, name: ctx.name, email: ctx.email, ...(ctx.phone ? { phone: ctx.phone } : {}), role: ctx.role, title: ctx.title,
+      ...(linkedIds ? { linkedIds } : {}), ...(ctx.mustChangePassword ? { mustChangePassword: true } : {}), ...(ctx.twoStep ? { twoStep: true } : {}),
+    };
   }
 }

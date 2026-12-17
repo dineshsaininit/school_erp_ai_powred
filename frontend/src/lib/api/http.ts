@@ -42,7 +42,7 @@ type R<F extends (...a: never[]) => unknown> = Awaited<ReturnType<F>>;
 
 export const httpApi: Api = {
   auth: {
-    signIn: (email, password, role) => post("/auth/session", { email, password, role }),            // ✔ credential sign-in
+    signIn: (email, password, role, otp) => post("/auth/session", { email, password, ...(role ? { role } : {}), ...(otp ? { otp } : {}) }),            // ✔ credential sign-in
     demoUsers: async () => { throw new Error("Demo users are only available in mock mode"); },
     // 401 here means "signed out", so call fetch directly instead of request() (which redirects to /login).
     me: async () => {
@@ -116,6 +116,10 @@ export const httpApi: Api = {
   transport: { routes: () => get("/transport/routes") },                                                 // ✔
   admin: {
     changePassword: (currentPassword, newPassword) => post("/auth/password", { currentPassword, newPassword }),
+    twoStepSetup: () => post("/auth/two-step/setup", {}),
+    twoStepEnable: (code) => post("/auth/two-step/enable", { code }),
+    twoStepDisable: (password, code) => post("/auth/two-step/disable", { password, code }),
+    bulkParents: (b) => post("/users/parents/bulk", b),
     createEvent: (ev) => post("/calendar/events", ev),
     createStaff: (input) => post("/staff", input),
     decideLeave: (id, decision) => post(`/staff/leaves/${id}/decision`, { decision }),

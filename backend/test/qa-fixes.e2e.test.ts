@@ -9,6 +9,7 @@ import { loadConfig } from "../src/config";
 import { openDatabase, type DbHandle } from "../src/database/db";
 import { seed } from "../src/database/seed/seed";
 import { hashPassword } from "../src/modules/auth/password";
+import { currentStep, totpAt } from "../src/modules/auth/totp";
 
 /** Behaviour added in the December 2026 QA pass: no fake saves, honest empty data. */
 const ORIGIN = "http://localhost:3000";
@@ -256,5 +257,81 @@ describe("QA: director's P0 containment items", () => {
       expect(r.body.message).toMatch(/demo password/);
     } finally { config.nodeEnv = "test"; }
     expect((await pub().post("/api/v1/auth/session").set("Origin", ORIGIN).send({ email: u.email, password: "Aasiom@2026" })).status).toBe(200);
+  });
+});
+
+describe("QA: two-step sign-in, mobile-number sign-in and bulk parent logins", () => {
+  const signIn = (b: object) => request(app.getHttpServer()).post("/api/v1/auth/session").set("Origin", ORIGIN).send(b);
+
+  it("turns on two-step sign-in, asks for the code, refuses wrong or reused codes, accepts a recovery code once", async () => {
+    const acc = await as("accounts@aasiom.in").catch(async () => as("admin@aasiom.in"));
+    const email = acc.user.email as string;
+    const pw = PASSWORD;
+    const setup = (await acc.post("/auth/two-step/setup")).body;
+    expect(setup.secret).toMatch(/^[A-Z2-7]{32}$/);
+    expect(setup.otpauthUrl).toMatch(/^otpauth:\/\/totp\//);
+    expect((await acc.post("/auth/two-step/enable", { code: "000000" })).status).toBe(400);
+    const en = await acc.post("/auth/two-step/enable", { code: totpAt(setup.secret, currentStep()) });
+    expect(en.status).toBe(201);
+    expect(en.body.recoveryCodes).toHaveLength(10);
+
+    const noCode = await signIn({ email, password: pw });
+    expect(noCode.status).toBe(401);
+    expect(noCode.body.code).toBe("OTP_REQUIRED");
+    expect((await signIn({ email, password: pw, otp: "123456" })).body.code).toBe("OTP_INVALID");
+    expect((await signIn({ email, password: pw, otp: totpAt(setup.secret, currentStep()) })).status).toBe(401); // already used at setup
+    expect((await signIn({ email, password: pw, otp: totpAt(setup.secret, currentStep() + 1) })).status).toBe(200);
+    const rc = en.body.recoveryCodes[0] as string;
+    expect((await signIn({ email, password: pw, otp: rc.toLowerCase() })).status).toBe(200);
+    expect((await signIn({ email, password: pw, otp: rc })).status).toBe(401);      // single use
+
+    // Lost phone: the office turns it off; the password alone works again.
+    const admin = await as("admin@aasiom.in");
+    const u = ((await admin.get("/users")).body as { id: string; email: string; twoStep: boolean }[]).find((x) => x.email === email)!;
+    expect(u.twoStep).toBe(true);
+    await admin.patch(`/users/${u.id}`, { resetTwoStep: true }).expect(200);
+    expect((await signIn({ email, password: pw })).status).toBe(200);
+  });
+
+  it("keeps wrong-password counts in the database, so a restart does not reset them", async () => {
+    const before = Number(((await handle.db.execute(sql`select count(*) as n from login_failures`)) as unknown as { rows: { n: string }[] }).rows[0].n);
+    await signIn({ email: "nobody-here@example.in", password: "wrong-1" });
+    const after = Number(((await handle.db.execute(sql`select count(*) as n from login_failures`)) as unknown as { rows: { n: string }[] }).rows[0].n);
+    expect(after).toBe(before + 1);
+  });
+
+  it("creates parent logins for every family, prints slips once, and parents sign in with their mobile number", async () => {
+    const admin = await as("admin@aasiom.in");
+    const dry = (await admin.post("/users/parents/bulk", { dryRun: true })).body;
+    expect(dry.families).toBeGreaterThan(10);
+    expect(dry.newAccounts).toBeGreaterThan(0);
+    expect(dry.slips).toEqual([]);
+    const made = (await admin.post("/users/parents/bulk", {})).body;
+    expect(made.slips.length).toBe(dry.newAccounts);
+    const slip = made.slips[0] as { phone: string; password: string; children: string[] };
+    expect(slip.phone).toMatch(/^[6-9]\d{9}$/);
+    expect(slip.password).toMatch(/^(?=.*[a-z])(?=.*\d)[a-z2-9]{10}$/);
+    // Nothing new the second time.
+    expect((await admin.post("/users/parents/bulk", { dryRun: true })).body.newAccounts).toBe(0);
+
+    // Parent signs in with the mobile number (any common format), must set their own password first.
+    const r = await signIn({ email: `+91 ${slip.phone.slice(0, 5)} ${slip.phone.slice(5)}`, password: slip.password });
+    expect(r.status).toBe(200);
+    expect(r.body.role).toBe("PARENT");
+    expect(r.body.mustChangePassword).toBe(true);
+    const cookie = (r.headers["set-cookie"] as unknown as string[]).find((c) => c.startsWith("sos_session="))!.split(";")[0];
+    const get = (p: string) => request(app.getHttpServer()).get("/api/v1" + p).set("Cookie", cookie);
+    expect((await get("/students")).status).toBe(403);
+    await request(app.getHttpServer()).post("/api/v1/auth/password").set("Cookie", cookie).set("Origin", ORIGIN)
+      .send({ currentPassword: slip.password, newPassword: "Family-own-2026" }).expect(204);
+    const kids = (await get("/students")).body.items as { fullName: string }[];
+    expect(kids.length).toBe(slip.children.length);
+  });
+
+  it("refuses a mobile number already used by another account", async () => {
+    const admin = await as("admin@aasiom.in");
+    const parentPhone = ((await admin.get("/users")).body as { phone?: string; role: string }[]).find((u) => u.role === "PARENT" && u.phone)!.phone!;
+    const r = await admin.post("/users", { phone: parentPhone, fullName: "Someone Else", password: "Another-pass-2026", role: "STAFF" });
+    expect(r.status).toBe(409);
   });
 });

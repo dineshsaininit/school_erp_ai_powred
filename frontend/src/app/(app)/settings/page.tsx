@@ -2,13 +2,14 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Check, CreditCard, Database, Fingerprint, HardDriveDownload, KeyRound, Library, Mail, MapPinned, MessageCircle, Minus, Plus,
-  Search, ShieldCheck, Smartphone, UserPlus, Users,
+  Search, ShieldCheck, Smartphone, UserPlus, Users, Download, Printer,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { ROLE_LABEL, useAuth } from "@/lib/auth";
 import { useApi, useDebounced } from "@/lib/hooks";
-import type { Role, UserAccount } from "@/lib/types";
-import { cn, fmtDate } from "@/lib/utils";
+import type { BulkParentsResult, Role, UserAccount } from "@/lib/types";
+import { SCHOOL } from "@/lib/school";
+import { cn, downloadCsv, fmtDate, todayIso } from "@/lib/utils";
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Tabs } from "@/components/ui";
 import { useAction } from "@/components/ui/toast";
 
@@ -139,51 +140,57 @@ function UsersTab() {
   const [open, setOpen] = useState(false);
   const [pw, setPw] = useState<UserAccount | null>(null);
   const [newPw, setNewPw] = useState("");
-  const [f, setF] = useState({ fullName: "", email: "", role: "PARENT" as Role, password: "", staffId: "", studentIds: [] as string[] });
+  const [f, setF] = useState({ fullName: "", email: "", phone: "", role: "PARENT" as Role, password: "", staffId: "", studentIds: [] as string[] });
+  const [bulk, setBulk] = useState(false);
+  const phoneOk = /^[6-9]\d{9}$/.test(f.phone.replace(/\D/g, "").slice(-10)) && f.phone.replace(/\D/g, "").length >= 10;
+  const who = (u: { email?: string; phone?: string }) => u.email || u.phone || "";
   const [sq, setSq] = useState(""); const dsq = useDebounced(sq, 250);
   const found = useApi(() => (open && dsq.trim() ? api.students.list({ q: dsq, pageSize: 8 }) : Promise.resolve(null)), [open, dsq]);
   const [picked, setPicked] = useState<{ id: string; label: string }[]>([]);
   const family = f.role === "PARENT" || f.role === "STUDENT";
   const staffRole = f.role === "TEACHER" || f.role === "PRINCIPAL";
-  const rows = useMemo(() => (users.data ?? []).filter((u) => !q || (u.fullName + u.email + ROLE_LABEL[u.role]).toLowerCase().includes(q.toLowerCase())), [users.data, q]);
+  const rows = useMemo(() => (users.data ?? []).filter((u) => !q || (u.fullName + u.email + (u.phone ?? "") + ROLE_LABEL[u.role]).toLowerCase().includes(q.toLowerCase())), [users.data, q]);
 
-  const start = () => { setF({ fullName: "", email: "", role: "PARENT", password: suggestPassword(), staffId: "", studentIds: [] }); setPicked([]); setSq(""); setOpen(true); };
+  const start = () => { setF({ fullName: "", email: "", phone: "", role: "PARENT", password: suggestPassword(), staffId: "", studentIds: [] }); setPicked([]); setSq(""); setOpen(true); };
   const create = async () => {
     const body = {
-      fullName: f.fullName.trim(), email: f.email.trim().toLowerCase(), role: f.role, password: f.password,
+      fullName: f.fullName.trim(), role: f.role, password: f.password,
+      ...(f.email.trim() ? { email: f.email.trim().toLowerCase() } : {}), ...(f.phone.trim() ? { phone: f.phone.trim() } : {}),
       ...(staffRole && f.staffId ? { staffId: f.staffId } : {}), ...(family ? { studentIds: picked.map((p) => p.id) } : {}),
     };
-    if (await run(() => api.admin.createUser(body), { title: "Account created", description: `Give ${body.email} this password: ${f.password}` })) { setOpen(false); users.reload(); }
+    if (await run(() => api.admin.createUser(body), { title: "Account created", description: `Sign-in: ${body.email ?? body.phone}, temporary password: ${f.password}. They choose their own at first sign-in.` })) { setOpen(false); users.reload(); }
   };
 
   return (
     <Card>
-      <CardHeader title="User accounts" subtitle="Who can sign in, and with which role" icon={<Users className="h-4 w-4" />} action={<Button size="sm" onClick={start}><UserPlus className="h-4 w-4" /> Add user</Button>} />
-      <div className="p-4 pb-0"><Input icon={<Search className="h-4 w-4" />} placeholder="Search name, email or role…" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-sm" /></div>
+      <CardHeader title="User accounts" subtitle="Who can sign in, and with which role" icon={<Users className="h-4 w-4" />} action={<div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setBulk(true)}><Users className="h-4 w-4" /> Parent logins</Button><Button size="sm" onClick={start}><UserPlus className="h-4 w-4" /> Add user</Button></div>} />
+      <div className="p-4 pb-0"><Input icon={<Search className="h-4 w-4" />} placeholder="Search name, email, mobile or role…" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-sm" /></div>
       {!users.data ? <Skeleton className="m-5 h-60" /> : rows.length === 0 ? <EmptyState title="No accounts found" /> : (
         <div className="mt-4 overflow-x-auto"><table className="table-base">
           <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last sign-in</th><th /></tr></thead>
           <tbody>{rows.map((u) => (
             <tr key={u.id}>
-              <td><div className="flex items-center gap-2.5"><Avatar name={u.fullName} size={32} /><div><p className="font-medium">{u.fullName}</p><p className="text-xs text-subtle">{u.email}</p></div></div></td>
+              <td><div className="flex items-center gap-2.5"><Avatar name={u.fullName} size={32} /><div><p className="font-medium">{u.fullName}</p><p className="text-xs text-subtle">{[u.email, u.phone].filter(Boolean).join(" · ")}</p></div></div></td>
               <td><Badge tone="primary">{ROLE_LABEL[u.role]}</Badge>{u.studentIds.length > 0 && <span className="ml-1.5 text-xs text-subtle">{u.studentIds.length} child{u.studentIds.length > 1 ? "ren" : ""}</span>}</td>
-              <td><Badge tone={u.status === "ACTIVE" ? "success" : "danger"} dot>{u.status === "ACTIVE" ? "Active" : "Inactive"}</Badge></td>
+              <td><div className="flex flex-wrap gap-1"><Badge tone={u.status === "ACTIVE" ? "success" : "danger"} dot>{u.status === "ACTIVE" ? "Active" : "Inactive"}</Badge>{u.twoStep && <Badge tone="info">2-step</Badge>}{u.mustChangePassword && <Badge tone="warning">Temporary password</Badge>}</div></td>
               <td className="text-muted">{u.lastLoginAt ? fmtDate(u.lastLoginAt, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "Never"}</td>
               <td className="whitespace-nowrap text-right">
                 <Button size="sm" variant="ghost" onClick={() => { setPw(u); setNewPw(suggestPassword()); }}><KeyRound className="h-3.5 w-3.5" /> Set password</Button>
-                {u.id !== me?.id && <Button size="sm" variant="ghost" disabled={busy} onClick={async () => { if (await run(() => api.admin.updateUser(u.id, { status: u.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" }), { title: u.status === "ACTIVE" ? "Account turned off" : "Account turned on", description: u.email })) users.reload(); }}>{u.status === "ACTIVE" ? "Turn off" : "Turn on"}</Button>}
+                {u.twoStep && <Button size="sm" variant="ghost" disabled={busy} onClick={async () => { if (window.confirm(`Turn off two-step sign-in for ${u.fullName}? Do this only if they lost their phone. They can turn it on again from My profile.`) && await run(() => api.admin.updateUser(u.id, { resetTwoStep: true }), { title: "Two-step sign-in turned off", description: u.fullName })) users.reload(); }}>Reset 2-step</Button>}
+                {u.id !== me?.id && <Button size="sm" variant="ghost" disabled={busy} onClick={async () => { if (await run(() => api.admin.updateUser(u.id, { status: u.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" }), { title: u.status === "ACTIVE" ? "Account turned off" : "Account turned on", description: who(u) })) users.reload(); }}>{u.status === "ACTIVE" ? "Turn off" : "Turn on"}</Button>}
               </td>
             </tr>
           ))}</tbody>
         </table></div>
       )}
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Add a user" subtitle="The person signs in with this email and password. Share the password privately."
-        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button loading={busy} disabled={!f.fullName.trim() || !f.email.includes("@") || f.password.length < 10 || (family && !picked.length)} onClick={create}>Create account</Button></>}>
+      <Modal open={open} onClose={() => setOpen(false)} title="Add a user" subtitle="The person signs in with this email or mobile number and the password below, then chooses their own. Share it privately."
+        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button loading={busy} disabled={!f.fullName.trim() || (!f.email.includes("@") && !phoneOk) || (!!f.email.trim() && !f.email.includes("@")) || (!!f.phone.trim() && !phoneOk) || f.password.length < 10 || (family && !picked.length)} onClick={create}>Create account</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Role"><Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Select></Field>
           <Field label="Full name"><Input value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} placeholder="e.g. Jyoti Patil" /></Field>
-          <Field label="Email" className="sm:col-span-2"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="name@example.com" /></Field>
+          <Field label="Email" hint="Email or mobile number (or both)"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="name@example.com" /></Field>
+          <Field label="Mobile number" hint={f.phone && !phoneOk ? "10-digit Indian mobile number" : undefined}><Input inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="98XXXXXXXX" /></Field>
           <Field label="Password" className="sm:col-span-2" hint="At least 10 characters with letters and numbers. A suggestion is filled in."><Input value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
           {staffRole && <Field label="Staff record" className="sm:col-span-2" hint="Links the login to the teacher's classes and timetable"><Select value={f.staffId} onChange={(e) => setF({ ...f, staffId: e.target.value })}><option value="">Choose…</option>{staff.data?.map((s) => <option key={s.id} value={s.id}>{s.fullName} · {s.staffCode}</option>)}</Select></Field>}
           {family && <div className="sm:col-span-2">
@@ -197,11 +204,66 @@ function UsersTab() {
         </div>
       </Modal>
 
-      <Modal open={!!pw} onClose={() => setPw(null)} title="Set a new password" subtitle={pw ? `${pw.fullName} · ${pw.email}. They are signed out everywhere and use the new password next time.` : ""}
-        footer={<><Button variant="outline" onClick={() => setPw(null)}>Cancel</Button><Button loading={busy} disabled={newPw.length < 10} onClick={async () => { if (pw && await run(() => api.admin.updateUser(pw.id, { password: newPw }), { title: "Password changed", description: `New password for ${pw.email}: ${newPw}` })) setPw(null); }}>Save password</Button></>}>
+      <Modal open={!!pw} onClose={() => setPw(null)} title="Set a new password" subtitle={pw ? `${pw.fullName} · ${who(pw)}. They are signed out everywhere, sign in with this password next time and then choose their own.` : ""}
+        footer={<><Button variant="outline" onClick={() => setPw(null)}>Cancel</Button><Button loading={busy} disabled={newPw.length < 10} onClick={async () => { if (pw && await run(() => api.admin.updateUser(pw.id, { password: newPw }), { title: "Password changed", description: `New password for ${who(pw)}: ${newPw}` })) setPw(null); }}>Save password</Button></>}>
         <Field label="New password" hint="At least 10 characters with letters and numbers"><Input value={newPw} onChange={(e) => setNewPw(e.target.value)} /></Field>
       </Modal>
+      <BulkParents open={bulk} onClose={() => { setBulk(false); users.reload(); }} />
     </Card>
+  );
+}
+
+/** Parent logins for every family in one go, with printable slips (shown once). */
+function BulkParents({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { run, busy } = useAction();
+  const [plan, setPlan] = useState<BulkParentsResult | null>(null);
+  const [done, setDone] = useState<BulkParentsResult | null>(null);
+  useEffect(() => {
+    if (!open) { setPlan(null); setDone(null); return; }
+    let alive = true;
+    api.admin.bulkParents({ dryRun: true }).then((r) => alive && setPlan(r)).catch(() => alive && setPlan(null));
+    return () => { alive = false; };
+  }, [open]);
+  const signInUrl = typeof window !== "undefined" ? `${window.location.origin}/login` : "/login";
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+  const print = () => {
+    const w = window.open("", "_blank");
+    if (!w || !done) return;
+    w.document.write(`<!doctype html><html><head><title>Parent sign-in slips</title><style>
+      body{font-family:system-ui,sans-serif;margin:16px} .s{border:1px dashed #888;padding:14px 16px;margin:0 0 12px;break-inside:avoid;border-radius:6px}
+      h3{margin:0 0 4px;font-size:15px} p{margin:3px 0;font-size:13px} b{font-family:ui-monospace,monospace;font-size:14px} small{color:#555}
+      @media print{.s{page-break-inside:avoid}}</style></head><body>
+      ${done.slips.map((x) => `<div class="s"><h3>${esc(SCHOOL.name)} — parent sign-in</h3>
+        <p>Parent: ${esc(x.name)}</p><p>Child${x.children.length > 1 ? "ren" : ""}: ${esc(x.children.join(", "))}</p>
+        <p>Website: <b>${esc(signInUrl)}</b></p><p>Mobile number: <b>${esc(x.phone)}</b> &nbsp; Temporary password: <b>${esc(x.password)}</b></p>
+        <small>Sign in with your mobile number and this password. You will then choose your own password. Keep this slip private.</small></div>`).join("")}
+      </body></html>`);
+    w.document.close(); w.focus(); w.print();
+  };
+  return (
+    <Modal open={open} onClose={onClose} size="lg" title="Parent logins for all families"
+      subtitle="One login per parent mobile number; brothers and sisters share it. Parents sign in with their mobile number and choose their own password the first time."
+      footer={done ? <><Button variant="outline" onClick={() => downloadCsv(`parent-logins-${todayIso()}.csv`, done.slips.map((x) => ({ parent: x.name, mobile: x.phone, temporary_password: x.password, children: x.children.join("; ") })))}><Download className="h-4 w-4" /> Download list</Button><Button onClick={print}><Printer className="h-4 w-4" /> Print slips</Button></>
+        : <><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={!plan || (!plan.newAccounts && !plan.newLinks)} onClick={async () => { let r: BulkParentsResult | undefined; if (await run(async () => { r = await api.admin.bulkParents({}); }, { title: "Parent logins created" })) setDone(r!); }}>Create {plan?.newAccounts ?? ""} logins</Button></>}>
+      {!plan && !done ? <Skeleton className="h-32" /> : done ? (
+        <div className="space-y-3 text-sm">
+          <p className="rounded-xl bg-success-soft px-3 py-2 text-success">Created {done.slips.length} parent logins{done.newLinks ? ` and linked ${done.newLinks} more children to existing logins` : ""}.</p>
+          <p className="rounded-xl bg-warning-soft px-3 py-2 text-warning">Print or download the slips <b>now</b>: the temporary passwords are shown only this once. Keep the printout safe and hand each slip to its family. Delete the downloaded file afterwards.</p>
+          <div className="max-h-64 overflow-y-auto rounded-xl border"><table className="table-base"><thead><tr><th>Parent</th><th>Mobile</th><th>Children</th></tr></thead>
+            <tbody>{done.slips.slice(0, 200).map((x) => <tr key={x.phone}><td>{x.name}</td><td className="font-mono">{x.phone}</td><td className="text-xs">{x.children.join(", ")}</td></tr>)}</tbody></table></div>
+        </div>
+      ) : plan && (
+        <div className="space-y-3 text-sm">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            {[["Families", plan.families], ["New logins", plan.newAccounts], ["Children without a mobile number", plan.childrenWithoutMobile]].map(([k, v]) => <div key={k} className="rounded-xl bg-surface-2 py-3"><p className="text-[11px] text-muted">{k}</p><p className="font-display text-xl font-bold">{v}</p></div>)}
+          </div>
+          {plan.newLinks > 0 && <p>{plan.newLinks} newly admitted children will be added to their family&apos;s existing login.</p>}
+          {plan.phoneUsedByStaff > 0 && <p className="text-warning">{plan.phoneUsedByStaff} parent mobile number(s) already belong to a staff login and are skipped.</p>}
+          {plan.childrenWithoutMobile > 0 && <p className="text-muted">Children whose form has no usable mobile number (their family can be added one by one with Add user): {plan.withoutMobile.map((x) => `${x.name} (${x.admissionNumber})`).join(", ")}{plan.childrenWithoutMobile > plan.withoutMobile.length ? "…" : ""}</p>}
+          {!plan.newAccounts && !plan.newLinks && <p className="text-muted">Every family already has a login.</p>}
+        </div>
+      )}
+    </Modal>
   );
 }
 
@@ -233,12 +295,19 @@ function SystemTab() {
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className="p-5">
         <h3 className="font-display font-semibold">Backups</h3>
-        <p className="mt-3 text-sm text-muted">The school&apos;s data is stored in a managed PostgreSQL database. The database host keeps automatic backups and can restore the data to an earlier point in time. Restores are done by your software provider on request.</p>
+        <p className="mt-3 text-sm text-muted">The school&apos;s data is stored in a managed PostgreSQL database, which can be restored to an earlier point in time by your software provider. In addition, your software provider should save a full copy regularly (for example every week) with <code className="rounded bg-surface-2 px-1">npm run db:backup</code> and keep it encrypted and offline. A copy can be restored only into a new, empty database, so a restore never overwrites live data. The copy holds every family&apos;s personal data: keep it private and delete old copies.</p>
       </Card>
       <Card className="p-5">
         <h3 className="font-display font-semibold">Security</h3>
         <ul className="mt-3 space-y-2 text-sm">
-          {["Passwords are stored only as secure hashes, never in plain text", "After 5 wrong passwords, sign-in is paused for up to 15 minutes", "People are signed out after 30 minutes without activity", "Every sign-in and every change is recorded in the Audit Log", "Aadhaar numbers are never stored, only their last 4 digits"].map((l) => (
+          {[
+            "Passwords are stored only as secure hashes, never in plain text",
+            "Two-step sign-in with an authenticator app (My profile); recommended for admin, principal and accounts",
+            "Wrong passwords from an unknown device pause sign-in for that account for up to 15 minutes; a device the person has used before keeps working",
+            "Passwords set by the office are temporary: people choose their own at first sign-in",
+            "People are signed out after 30 minutes without activity",
+            "Every sign-in and every change is recorded in the audit log",
+          ].map((l) => (
             <li key={l} className="flex items-start gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-success" /> {l}</li>
           ))}
         </ul>

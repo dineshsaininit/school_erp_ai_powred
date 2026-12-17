@@ -8,6 +8,7 @@ import { canAccess } from "@/lib/nav";
 import { AppShell } from "@/components/layout/AppShell";
 import { LogoMark } from "@/components/layout/Logo";
 import { Button, EmptyState } from "@/components/ui";
+import { FirstPasswordScreen } from "@/components/account/Security";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, ready } = useAuth();
@@ -26,6 +27,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
+  // A temporary password from the office: set your own before anything else (the server enforces this too).
+  if (user.mustChangePassword) return <FirstPasswordScreen />;
   return (
     <AppShell>
       {canAccess(user.role, pathname) ? children : (

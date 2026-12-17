@@ -36,6 +36,9 @@ function LoginForm() {
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  /** Second step: shown when the account has two-step sign-in. */
+  const [needCode, setNeedCode] = useState(false);
+  const [code, setCode] = useState("");
 
   // Hosted API may be asleep (free tier). Ping it as soon as the page opens so it is awake by the time the user signs in.
   const [server, setServer] = useState<"checking" | "waking" | "ready">(USE_MOCK ? "ready" : "checking");
@@ -57,19 +60,25 @@ function LoginForm() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (!email.includes("@")) return setError("Enter a valid email address");
+    const id = email.trim();
+    const digits = id.replace(/\D/g, "");
+    if (!id.includes("@") && !(digits.length >= 10 && digits.length <= 12)) return setError("Enter your email address or 10-digit mobile number");
     if (!password) return setError("Enter your password");
+    if (needCode && !code.trim()) return setError("Enter the code from your authenticator app");
     setLoading(true);
     // Retry while the server is waking up (network error or 5xx); wrong credentials (4xx) fail immediately.
     for (let attempt = 0; ; attempt++) {
       try {
-        await signIn(email, password, USE_MOCK ? role : undefined);
+        await signIn(id, password, USE_MOCK ? role : undefined, needCode ? code.trim() : undefined);
         const next = params.get("next") ?? "";
         // only same-site paths ("/fees"), never "//evil.example" or "https://…"
         router.replace(/^\/(?![\/\\])/.test(next) ? next : "/dashboard");
         return;
       } catch (err) {
         const status = (err as ApiError).status;
+        const errCode = ((err as ApiError).body as { code?: string } | undefined)?.code;
+        if (errCode === "OTP_REQUIRED") { setNeedCode(true); setError(""); setLoading(false); return; }
+        if (errCode === "OTP_INVALID") setCode("");
         const transient = !(err instanceof ApiError) || status >= 500;
         if (transient && attempt < 8) {
           setServer("waking");
@@ -103,10 +112,10 @@ function LoginForm() {
       </div></>}
 
       <label className="mt-6 block">
-        <span className="label">Email</span>
+        <span className="label">Email or mobile number</span>
         <div className="relative">
           <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
-          <input suppressHydrationWarning className="input h-11 pl-10" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@aasiom.in" />
+          <input suppressHydrationWarning className="input h-11 pl-10" type="text" inputMode="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); setNeedCode(false); setCode(""); }} placeholder="name@school.in or 98XXXXXXXX" />
         </div>
       </label>
       <label className="mt-4 block">
@@ -119,9 +128,13 @@ function LoginForm() {
           </button>
         </div>
       </label>
-      <label className="mt-4 flex items-center gap-2 text-sm text-muted">
-        <input suppressHydrationWarning type="checkbox" defaultChecked className="h-4 w-4 rounded accent-[rgb(var(--primary))]" /> Keep me signed in on this device
-      </label>
+      {needCode && (
+        <label className="mt-4 block">
+          <span className="label">Code from your authenticator app</span>
+          <input suppressHydrationWarning autoFocus className="input h-11 text-center font-mono text-lg tracking-[0.3em]" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.slice(0, 12))} placeholder="123456" />
+          <span className="mt-1 block text-xs text-muted">Lost your phone? Type one of your recovery codes instead, or ask the school office to turn two-step sign-in off.</span>
+        </label>
+      )}
       {server === "waking" && !error && (
         <p className="mt-4 flex items-center gap-2 rounded-xl bg-warning-soft px-3 py-2 text-sm text-warning">
           <Loader2 className="h-4 w-4 animate-spin" /> Waking up the server — this can take up to a minute…

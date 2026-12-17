@@ -96,12 +96,12 @@ export function validateBundle(b: FormBundle): string[] {
 
 /** Active accounts of the school whose password is one of the given (published) passwords. */
 export async function accountsWithPassword(db: Db | Tx, schoolId: string, passwords: string[]) {
-  const rows = await db.select({ id: T.users.id, email: T.users.email, hash: T.users.passwordHash, role: T.schoolMemberships.role })
+  const rows = await db.select({ id: T.users.id, email: T.users.email, phone: T.users.phone, hash: T.users.passwordHash, role: T.schoolMemberships.role })
     .from(T.users).innerJoin(T.schoolMemberships, eq(T.schoolMemberships.userId, T.users.id))
     .where(and(eq(T.schoolMemberships.schoolId, schoolId), eq(T.users.status, "ACTIVE"), eq(T.schoolMemberships.status, "ACTIVE")));
   const out: { id: string; email: string; role: string }[] = [];
   for (const r of rows) {
-    for (const pw of passwords) if (pw && await verifyPassword(pw, r.hash)) { out.push({ id: r.id, email: r.email, role: r.role }); break; }
+    for (const pw of passwords) if (pw && await verifyPassword(pw, r.hash)) { out.push({ id: r.id, email: r.email ?? r.phone ?? r.id, role: r.role }); break; }
   }
   return out;
 }

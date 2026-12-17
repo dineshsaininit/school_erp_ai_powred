@@ -11,7 +11,9 @@ import { api, USE_MOCK } from "./api";
 interface AuthState {
   user: SessionUser | null;
   ready: boolean;
-  signIn: (email: string, password: string, role?: Role) => Promise<SessionUser>;
+  signIn: (email: string, password: string, role?: Role, otp?: string) => Promise<SessionUser>;
+  /** Re-reads the signed-in user (e.g. after changing a temporary password). */
+  refresh: () => Promise<void>;
   signOut: () => void;
   switchRole: (role: Role) => Promise<void>;
 }
@@ -33,10 +35,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(u);
     try { u ? localStorage.setItem(KEY, JSON.stringify(u)) : localStorage.removeItem(KEY); } catch { /* ignore */ }
   };
-  const signIn = useCallback(async (email: string, password: string, role?: Role) => {
-    const u = await api.auth.signIn(email, password, role);
+  const signIn = useCallback(async (email: string, password: string, role?: Role, otp?: string) => {
+    const u = await api.auth.signIn(email, password, role, otp);
     persist(u);
     return u;
+  }, []);
+  const refresh = useCallback(async () => {
+    if (USE_MOCK) { setUser((u) => (u ? { ...u, mustChangePassword: false } : u)); return; }
+    const u = await api.auth.me();
+    persist(u);
   }, []);
   const signOut = useCallback(() => {
     api.auth.signOut().catch(() => { /* already signed out */ });
@@ -44,7 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
   const switchRole = useCallback(async (role: Role) => { const u = await api.auth.signIn("demo@aasiom.in", "", role); persist(u); }, []);
 
-  return <Ctx.Provider value={{ user, ready, signIn, signOut, switchRole }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, ready, signIn, signOut, switchRole, refresh }}>{children}</Ctx.Provider>;
 }
 export const useAuth = () => {
   const c = useContext(Ctx);

@@ -4,7 +4,7 @@ import * as D from "../mock/data";
 import type { HomeworkFile, HomeworkUpload } from "../types";
 import type {
   AdmissionApplication, AdmissionStage, ApprovalRequest, AttendanceMark, BillInput, BillResult, CalendarEvent, Enrollment, Exam, FeeComponent, FeeInvoice, Guardian,
-  GuardianRelationship, Homework, Notice, Paged, Payment, Role, SchoolProfile, SessionUser, Staff, StaffCreateInput, Student, UserAccount, UserCreateInput, ExamCreateInput,
+  GuardianRelationship, Homework, Notice, Paged, Payment, Role, SchoolProfile, SessionUser, Staff, StaffCreateInput, Student, UserAccount, UserCreateInput, ExamCreateInput, UserPatch, TwoStepSetup, BulkParentsResult,
 } from "../types";
 
 const mockFiles: (HomeworkFile & { data: string })[] = [];
@@ -97,7 +97,7 @@ const attendanceStore = new Map<string, Record<string, AttendanceMark>>();
 
 export const mockApi = {
   auth: {
-    async signIn(email: string, _password: string, role: Role = "SCHOOL_ADMIN"): Promise<SessionUser> {
+    async signIn(email: string, _password: string, role: Role = "SCHOOL_ADMIN", _otp?: string): Promise<SessionUser> {
       if (!email) throw new Error("Email is required");
       return wait({ ...roleUsers[role] }, 650);
     },
@@ -367,6 +367,10 @@ export const mockApi = {
   /** Writes that the HTTP API supports (calendar, staff, library, timetable, academics, settings, users, fees, exams). */
   admin: {
     changePassword: async (_current: string, _next: string): Promise<void> => wait(undefined, 400),
+    twoStepSetup: async (): Promise<TwoStepSetup> => wait({ secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", otpauthUrl: "otpauth://totp/Demo:demo?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Demo", account: "demo" }, 300),
+    twoStepEnable: async (_code: string): Promise<{ recoveryCodes: string[] }> => wait({ recoveryCodes: Array.from({ length: 10 }, (_, i) => `DEMO-000${i}`) }, 300),
+    twoStepDisable: async (_password: string, _code: string): Promise<void> => wait(undefined, 300),
+    bulkParents: async (_b: { dryRun?: boolean }): Promise<BulkParentsResult> => wait({ families: 0, newAccounts: 0, newLinks: 0, childrenWithoutMobile: 0, phoneUsedByStaff: 0, withoutMobile: [], slips: [] }, 400),
     async createEvent(ev: Omit<CalendarEvent, "id">): Promise<CalendarEvent> { const e = { ...ev, id: `ev-n${D.events.length + 1}` }; D.events.push(e); return wait(e, 300); },
     createStaff: async (input: StaffCreateInput): Promise<{ id: string }> => wait({ id: `st-n${input.staffCode}` }, 400),
     async decideLeave(id: string, decision: "APPROVED" | "REJECTED") { const l = D.leaveRequests.find((x) => x.id === id); if (l) l.status = decision; return wait(l, 300); },
@@ -384,8 +388,8 @@ export const mockApi = {
     addMaster: async (_type: string, value: string) => wait({ id: `m-${value}`, value }, 200),
     removeMaster: async (_type: string, _id: string): Promise<void> => wait(undefined, 200),
     users: async (): Promise<UserAccount[]> => wait([]),
-    createUser: async (u: UserCreateInput): Promise<UserAccount> => wait({ id: `u-${u.email}`, email: u.email, fullName: u.fullName, role: u.role, title: u.title ?? "", studentIds: u.studentIds ?? [], status: "ACTIVE" }, 400),
-    updateUser: async (id: string, patch: Partial<UserCreateInput> & { status?: "ACTIVE" | "INACTIVE" }) => wait({ id, ...patch }, 300),
+    createUser: async (u: UserCreateInput): Promise<UserAccount> => wait({ id: `u-${u.email ?? u.phone}`, email: u.email ?? "", fullName: u.fullName, role: u.role, title: u.title ?? "", studentIds: u.studentIds ?? [], status: "ACTIVE" }, 400),
+    updateUser: async (id: string, patch: UserPatch) => wait({ id, ...patch }, 300),
     addFeeComponent: async (c: Omit<FeeComponent, "id">): Promise<FeeComponent> => wait({ ...c, id: "fc-new" }, 300),
     editFeeComponent: async (id: string, c: Partial<Omit<FeeComponent, "id">>) => wait({ id, ...c }, 300),
     billStudents: async (_b: BillInput): Promise<BillResult> => wait({ students: 0, invoices: 0, skipped: 0, perStudent: _b.annualAmount, perInstallment: [] }, 400),

@@ -14,7 +14,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { customType } from "drizzle-orm/pg-core";
+import { bigint, customType } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
   dataType: () => "bytea",
@@ -64,15 +64,44 @@ export const schools = pgTable("schools", {
 
 export const users = pgTable("users", {
   id: text("id").primaryKey(),
-  email: text("email").notNull(),
+  /** Either an email or a mobile number identifies the account (parents often have only a mobile). */
+  email: text("email"),
+  /** Indian mobile number, 10 digits without +91. */
+  phone: text("phone"),
   fullName: text("full_name").notNull(),
   /** scrypt hash (see modules/auth/password.ts); null = cannot sign in with a password */
   passwordHash: text("password_hash"),
+  /** Set for accounts the office created with a temporary password: nothing else works until it is changed. */
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
+  /** Authenticator-app secret (base32). Only used once two-step sign-in is turned on. */
+  totpSecret: text("totp_secret"),
+  totpEnabledAt: timestamp("totp_enabled_at", { withTimezone: true }),
+  /** Last 30-second step accepted, so one code cannot be used twice. */
+  totpLastStep: bigint("totp_last_step", { mode: "number" }),
   status: lifecycle("status").notNull().default("ACTIVE"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [uniqueIndex("users_email_uq").on(sql`lower(${t.email})`)]);
+}, (t) => [
+  uniqueIndex("users_email_uq").on(sql`lower(${t.email})`),
+  uniqueIndex("users_phone_uq").on(t.phone).where(sql`${t.phone} is not null`),
+  check("users_phone_format", sql`${t.phone} is null or ${t.phone} ~ '^[6-9][0-9]{9}$'`),
+  check("users_email_or_phone", sql`${t.email} is not null or ${t.phone} is not null`),
+]);
+
+/** One-time codes for signing in when the authenticator phone is lost (stored hashed). */
+export const userRecoveryCodes = pgTable("user_recovery_codes", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  codeHash: text("code_hash").notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+}, (t) => [index("user_recovery_codes_user_idx").on(t.userId)]);
+
+/** Recent wrong passwords, kept in the database so limits survive a restart. */
+export const loginFailures = pgTable("login_failures", {
+  bucket: text("bucket").notNull(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("login_failures_bucket_at_idx").on(t.bucket, t.at)]);
 
 export const schoolMemberships = pgTable("school_memberships", {
   id: text("id").primaryKey(),

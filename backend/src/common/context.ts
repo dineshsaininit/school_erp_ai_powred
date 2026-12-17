@@ -11,6 +11,10 @@ export interface RequestCtx {
   userId: string;
   name: string;
   email: string;
+  phone?: string;
+  /** Temporary password set by the office: only the change-password and sign-out routes are allowed. */
+  mustChangePassword?: boolean;
+  twoStep?: boolean;
   role: Role;
   title: string;
   /** TEACHER/STAFF/PRINCIPAL/ACCOUNTANT: own staff record */

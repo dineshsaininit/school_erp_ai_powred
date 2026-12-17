@@ -146,7 +146,12 @@ describe("admission form import", () => {
     // A parent account linked only to the Class 1 child cannot see the Chougule photos or office notes.
     const ojas = (await admin.get("/students?q=Ojas")).body.items[0].id;
     await admin.post("/users", { email: "shital.patil@example.in", fullName: "Shital Ajit Patil", password: "Parent-pass-2026", role: "PARENT", studentIds: [ojas] }).expect(201);
-    const parent = await as("shital.patil@example.in", "Parent-pass-2026");
+    const first = await as("shital.patil@example.in", "Parent-pass-2026");
+    expect(first.user.mustChangePassword).toBe(true);                     // office-set password: change it first
+    expect((await first.get("/students")).status).toBe(403);
+    await first.post("/auth/password", { currentPassword: "Parent-pass-2026", newPassword: "Parent-own-2026" }).expect(204);
+    const parent = first;
+    expect((await parent.get("/auth/me")).body.mustChangePassword).toBeUndefined();
     expect((await parent.get(`/students/${id}/photo`)).status).toBe(403);
     expect((await parent.get(`/students/${id}/guardians/${dad.guardianId}/photo`)).status).toBe(403);
     const own = (await parent.get(`/students/${ojas}/profile`)).body;
@@ -177,7 +182,7 @@ describe("admission form import", () => {
     expect(byName["Gargi Shital Chougule"]).toMatchObject({ className: "Class 6 - A", enrollment: { rollNumber: 1 } });
     expect(await (async () => (await admin.get("/students?q=9156957111")).body.total)()).toBe(3); // the new sibling shares the parents
     // the parent login made earlier still works and still sees only Ojas
-    const parent = await as("shital.patil@example.in", "Parent-pass-2026");
+    const parent = await as("shital.patil@example.in", "Parent-own-2026");
     expect((await parent.get("/students")).body.items.map((x: { fullName: string }) => x.fullName)).toEqual(["Ojas Shital Patil"]);
 
     // running it again adds nothing; an admission number that belongs to a different form stops the import

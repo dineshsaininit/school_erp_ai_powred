@@ -12,6 +12,8 @@
     "db:seed": "ts-node --transpile-only src/database/cli.ts seed",
     "db:reset": "ts-node --transpile-only src/database/cli.ts reset",
     "db:import-forms": "ts-node --transpile-only src/database/cli.ts import-forms",
+    "db:backup": "ts-node --transpile-only src/database/cli.ts backup",
+    "db:restore": "ts-node --transpile-only src/database/cli.ts restore",
     "typecheck": "tsc --noEmit",
     "test": "node --require ts-node/register/transpile-only --test test/*.test.ts"
   },

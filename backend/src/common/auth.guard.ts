@@ -37,6 +37,8 @@ export class AuthGuard implements CanActivate {
     req.ctx = ctx;
     const perm = this.reflector.getAllAndOverride<Permission | "session">(PERMISSION_KEY, targets);
     if (perm === "session") return true;
+    // An office-set temporary password must be replaced before anything else (session-only routes still work).
+    if (ctx.mustChangePassword) throw forbidden("Please set your own password first.");
     if (!perm || !can(ctx.role, perm)) throw forbidden();
     return true;
   }

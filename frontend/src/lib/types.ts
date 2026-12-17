@@ -24,6 +24,11 @@ export interface SessionUser {
   title: string;
   /** For PARENT: linked student ids. For STUDENT: own id. For TEACHER: staff id. */
   linkedIds?: string[];
+  phone?: string;
+  /** The office set a temporary password: only the change-password screen is shown until it is changed. */
+  mustChangePassword?: boolean;
+  /** Two-step sign-in (authenticator app) is on. */
+  twoStep?: boolean;
 }
 
 /* ---------- Academics (verified in backend) ---------- */
@@ -321,10 +326,14 @@ export interface StaffCreateInput {
 }
 export interface SchoolProfile { name: string; code: string; udiseCode: string; affiliationNo: string; address: string; dpoContact: string; identityComplete: boolean }
 export interface UserAccount {
-  id: string; email: string; fullName: string; role: Role; title: string; staffId?: string; studentIds: string[];
-  status: "ACTIVE" | "INACTIVE"; lastLoginAt?: string;
+  id: string; email: string; phone?: string; fullName: string; role: Role; title: string; staffId?: string; studentIds: string[];
+  status: "ACTIVE" | "INACTIVE"; lastLoginAt?: string; twoStep?: boolean; mustChangePassword?: boolean;
 }
-export interface UserCreateInput { email: string; fullName: string; password: string; role: Role; title?: string; staffId?: string; studentIds?: string[] }
+export interface UserCreateInput { email?: string; phone?: string; fullName: string; password: string; role: Role; title?: string; staffId?: string; studentIds?: string[] }
+export interface UserPatch extends Partial<Omit<UserCreateInput, "email" | "phone">> { email?: string | null; phone?: string | null; status?: "ACTIVE" | "INACTIVE"; resetTwoStep?: true }
+export interface TwoStepSetup { secret: string; otpauthUrl: string; account: string }
+export interface ParentSlip { name: string; phone: string; password: string; children: string[] }
+export interface BulkParentsResult { families: number; newAccounts: number; newLinks: number; childrenWithoutMobile: number; phoneUsedByStaff: number; withoutMobile: { name: string; admissionNumber: string }[]; slips: ParentSlip[] }
 export interface ExamCreateInput { name: string; term: string; startDate: string; endDate: string; maxMarks: number; subjectIds: string[]; gradeIds: string[] }
 export interface BillInput { gradeId?: string; annualAmount: number; installments: { name: string; dueDate: string }[]; dryRun?: boolean }
 export interface BillResult { students: number; invoices: number; skipped: number; perStudent: number; perInstallment: number[] }
