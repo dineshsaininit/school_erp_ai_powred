@@ -68,9 +68,9 @@ describe("authentication", () => {
     expect(bad.body.message).toBe(role.body.message);
   });
 
-  it("locks an account after 5 failures", async () => {
+  it("stops sign-ins from unknown devices after 10 failures", async () => {
     const email = "accounts@aasiom.in";
-    for (let i = 0; i < 5; i++) await request(app.getHttpServer()).post("/api/v1/auth/session").send({ email, password: "wrong" }).expect(401);
+    for (let i = 0; i < 10; i++) await request(app.getHttpServer()).post("/api/v1/auth/session").send({ email, password: "wrong" }).expect(401);
     const locked = await request(app.getHttpServer()).post("/api/v1/auth/session").send({ email, password: PASSWORD });
     expect(locked.status).toBe(429);
   });

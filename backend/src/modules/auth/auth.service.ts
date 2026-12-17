@@ -1,3 +1,4 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { type AppConfig } from "../../config";
@@ -15,38 +16,79 @@ export interface SessionUser {
   id: string; name: string; email: string; role: Role; title: string; linkedIds?: string[];
 }
 
-/** In-memory sign-in throttle: N failures inside the window lock the account for the window. */
+/** In-memory failure counter: `max` failures inside the window block that key until the oldest one ages out. */
 class LoginThrottle {
   private failures = new Map<string, number[]>();
-  constructor(private max: number, private windowMs: number) {}
+  constructor(private windowMs: number) {}
   private recent(key: string, now: number) {
     const xs = (this.failures.get(key) ?? []).filter((t) => now - t < this.windowMs);
-    this.failures.set(key, xs);
+    if (xs.length) this.failures.set(key, xs); else this.failures.delete(key);
     return xs;
   }
-  lockedFor(key: string, now = Date.now()): number {
+  /** Minutes left before `key` may try again, or 0. */
+  lockedFor(key: string, max: number, now = Date.now()): number {
     const xs = this.recent(key, now);
-    return xs.length >= this.max ? Math.ceil((xs[0] + this.windowMs - now) / 60000) : 0;
+    return xs.length >= max ? Math.max(1, Math.ceil((xs[xs.length - max] + this.windowMs - now) / 60000)) : 0;
   }
-  fail(key: string, now = Date.now()) { this.recent(key, now).push(now); }
+  fail(key: string, max: number, now = Date.now()) {
+    const xs = this.recent(key, now);
+    xs.push(now);
+    this.failures.set(key, xs.slice(-max));
+    // Keep memory bounded when someone sprays many made-up emails.
+    if (this.failures.size > 20_000) for (const k of [...this.failures.keys()]) this.recent(k, now);
+  }
   clear(key: string) { this.failures.delete(key); }
+}
+
+/**
+ * "Known device" cookie (OWASP device-cookie pattern). After a successful sign-in the browser gets a signed
+ * entry for that user. Wrong passwords from a known device only slow down that device; wrong passwords from
+ * anywhere else count against the account's "unknown devices" limit. So a stranger who knows an email address
+ * can still be stopped from guessing, but cannot lock the real owner out of the browser they normally use.
+ */
+class DeviceTrust {
+  private key: Buffer;
+  constructor(secret: string, fallback: string) {
+    this.key = createHash("sha256").update("sos-device-cookie:" + (secret || fallback)).digest();
+  }
+  private sig(uid: string, nonce: string) { return createHmac("sha256", this.key).update(`${uid}.${nonce}`).digest("base64url").slice(0, 32); }
+  /** Verified entries of a cookie value: [{ uid, nonce }]. Bad or forged entries are dropped. */
+  parse(raw?: string) {
+    return (raw ?? "").split("~").slice(0, 8).flatMap((e) => {
+      const [uid, nonce, sig] = e.split(".");
+      if (!uid || !nonce || !sig || sig.length !== 32) return [];
+      const want = Buffer.from(this.sig(uid, nonce)), got = Buffer.from(sig);
+      return got.length === want.length && timingSafeEqual(got, want) ? [{ uid, nonce }] : [];
+    });
+  }
+  /** Cookie value after a successful sign-in of `uid` (keeps up to 5 accounts used on this browser). */
+  issue(raw: string | undefined, uid: string) {
+    const kept = this.parse(raw).filter((e) => e.uid !== uid);
+    const mine = this.parse(raw).find((e) => e.uid === uid) ?? { uid, nonce: randomBytes(12).toString("base64url") };
+    return [mine, ...kept].slice(0, 5).map((e) => `${e.uid}.${e.nonce}.${this.sig(e.uid, e.nonce)}`).join("~");
+  }
 }
 
 @Injectable()
 export class AuthService {
   private readonly log = new Logger("Auth");
   private readonly throttle: LoginThrottle;
+  private readonly devices: DeviceTrust;
 
   constructor(@Inject(DB) private readonly db: Db, @Inject(APP_CONFIG) private readonly cfg: AppConfig, private readonly audit: AuditService) {
-    this.throttle = new LoginThrottle(cfg.loginMaxFailures, cfg.loginWindowMinutes * 60_000);
+    this.throttle = new LoginThrottle(cfg.loginWindowMinutes * 60_000);
+    this.devices = new DeviceTrust(cfg.deviceSecret, cfg.databaseUrl);
   }
 
-  /** Credential sign-in. Returns the session token (for the cookie) and the session user. */
-  async signIn(email: string, password: string, role: Role | undefined, ip?: string, userAgent?: string) {
-    const key = email.trim().toLowerCase();
-    const locked = this.throttle.lockedFor(key);
-    if (locked) throw tooMany(`Too many failed attempts. Try again in ${locked} minute${locked === 1 ? "" : "s"}.`);
+  /** Lets an account that was slowed down by wrong passwords from unknown devices sign in again (office password reset). */
+  unlockAccount(email: string) { this.throttle.clear(`acct:${email.trim().toLowerCase()}`); }
 
+  /**
+   * Credential sign-in. Returns the session token (for the cookie), the session user and the new value of the
+   * known-device cookie. `deviceCookie` is the browser's current known-device cookie, if any.
+   */
+  async signIn(email: string, password: string, role: Role | undefined, ip?: string, userAgent?: string, deviceCookie?: string) {
+    const key = email.trim().toLowerCase();
     const [row] = await this.db
       .select({ user: users, membership: schoolMemberships })
       .from(users)
@@ -55,14 +97,24 @@ export class AuthService {
       .where(and(sql`lower(${users.email}) = ${key}`, eq(schoolMemberships.status, "ACTIVE"), eq(schools.status, "ACTIVE")))
       .limit(1);
 
+    // A browser that has signed in to this account before has its own small limit; everyone else shares the account's.
+    const known = row ? this.devices.parse(deviceCookie).find((e) => e.uid === row.user.id) : undefined;
+    const bucket = known ? `dev:${known.uid}:${known.nonce}` : `acct:${key}`;
+    const max = known ? this.cfg.loginMaxFailures : this.cfg.loginAccountMaxFailures;
+    const locked = this.throttle.lockedFor(bucket, max);
+    if (locked) {
+      throw tooMany(`Too many failed attempts. Try again in ${locked} minute${locked === 1 ? "" : "s"}${known ? "" : ", or sign in on a device you have used before. The school office can also reset your password"}.`);
+    }
+
     const ok = await verifyPassword(password, row?.user.passwordHash);
     // One generic message for every failure so the response does not reveal which part was wrong.
     if (!row || !ok || row.user.status !== "ACTIVE" || (role && row.membership.role !== role)) {
-      this.throttle.fail(key);
-      this.log.warn(`Failed sign-in for ${key} from ${ip ?? "?"}`);
+      this.throttle.fail(bucket, max);
+      this.log.warn(`Failed sign-in for ${key} from ${ip ?? "?"}${known ? " (known device)" : ""}`);
       throw unauthorized("Email, password or role is incorrect");
     }
-    this.throttle.clear(key);
+    // The account-wide count is not reset here: a stranger's guesses still count after the owner signs in elsewhere.
+    if (known) this.throttle.clear(bucket);
 
     const token = newSessionToken();
     const now = new Date();
@@ -78,7 +130,7 @@ export class AuthService {
       await this.audit.record(tx, ctx, "LOGIN", "session", sessionId, `Signed in as ${row.membership.role}`);
     });
     const ctxFull = await this.resolve(token, false);
-    return { token, user: this.toSessionUser(ctxFull!) };
+    return { token, user: this.toSessionUser(ctxFull!), device: this.devices.issue(deviceCookie, row.user.id) };
   }
 
   /** Looks up a live session for a raw token. Returns null when missing, revoked, expired or idle too long. */
@@ -115,8 +167,12 @@ export class AuthService {
 
   /** A signed-in user changes their own password. Other sessions of this user are signed out; this one stays. */
   async changePassword(ctx: RequestCtx, current: string, next: string) {
+    const bucket = `pw:${ctx.userId}`, max = this.cfg.loginMaxFailures;
+    const locked = this.throttle.lockedFor(bucket, max);
+    if (locked) throw tooMany(`Too many wrong passwords. Try again in ${locked} minute${locked === 1 ? "" : "s"}.`);
     const [u] = await this.db.select().from(users).where(eq(users.id, ctx.userId));
-    if (!u || !(await verifyPassword(current, u.passwordHash))) throw badRequest("Your current password is not correct");
+    if (!u || !(await verifyPassword(current, u.passwordHash))) { this.throttle.fail(bucket, max); throw badRequest("Your current password is not correct"); }
+    this.throttle.clear(bucket);
     const problem = passwordProblem(next);
     if (problem) throw badRequest(problem);
     if (current === next) throw badRequest("Choose a password different from the current one");

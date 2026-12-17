@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Post, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { z } from "zod";
-import { SESSION_COOKIE, type AppConfig } from "../../config";
+import { DEVICE_COOKIE, SESSION_COOKIE, type AppConfig } from "../../config";
 import { Ctx, Public, type RequestCtx, RequireSession } from "../../common/context";
 import { ZodPipe } from "../../common/errors";
 import { APP_CONFIG, AuthService } from "./auth.service";
@@ -22,11 +22,14 @@ export class AuthController {
   @Post("session")
   @HttpCode(200)
   async signIn(@Body(new ZodPipe(SignIn)) body: z.infer<typeof SignIn>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const { token, user } = await this.auth.signIn(body.email, body.password, body.role, req.ip, req.headers["user-agent"]);
+    const known = (req.cookies as Record<string, string> | undefined)?.[DEVICE_COOKIE];
+    const { token, user, device } = await this.auth.signIn(body.email, body.password, body.role, req.ip, req.headers["user-agent"], known);
     res.cookie(SESSION_COOKIE, token, {
       httpOnly: true, sameSite: "strict", secure: this.cfg.cookieSecure, path: "/",
       maxAge: this.cfg.sessionAbsoluteHours * 3_600_000,
     });
+    // Kept after sign-out on purpose: it only marks this browser as one the owner has used.
+    res.cookie(DEVICE_COOKIE, device, { httpOnly: true, sameSite: "strict", secure: this.cfg.cookieSecure, path: "/", maxAge: 180 * 86_400_000 });
     return user;
   }
 

@@ -24,8 +24,13 @@ export interface AppConfig {
   sessionIdleMinutes: number;
   sessionAbsoluteHours: number;
   cookieSecure: boolean;
+  /** Wrong passwords allowed from one known device before that device waits out the window. */
   loginMaxFailures: number;
+  /** Wrong passwords allowed per account from unknown devices before unknown devices wait out the window. */
+  loginAccountMaxFailures: number;
   loginWindowMinutes: number;
+  /** Signs the "known device" cookie. Empty = derived from DATABASE_URL (secret on a real server). */
+  deviceSecret: string;
   /** AI assistant. Empty key = AI off: every screen still works and drafts fall back to editable templates. */
   aiApiKey: string;
   aiModel: string;
@@ -47,7 +52,9 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     sessionAbsoluteHours: num(env.SESSION_ABSOLUTE_HOURS, 12),
     cookieSecure: env.COOKIE_SECURE ? env.COOKIE_SECURE === "true" : nodeEnv === "production",
     loginMaxFailures: num(env.LOGIN_MAX_FAILURES, 5),
+    loginAccountMaxFailures: num(env.LOGIN_ACCOUNT_MAX_FAILURES, 10),
     loginWindowMinutes: num(env.LOGIN_WINDOW_MINUTES, 15),
+    deviceSecret: env.DEVICE_COOKIE_SECRET ?? "",
     aiApiKey: env.ANTHROPIC_API_KEY ?? "",
     aiModel: env.AI_MODEL || "claude-haiku-5-5",
     aiBaseUrl: (env.AI_BASE_URL || "https://api.anthropic.com").replace(/\/$/, ""),
@@ -58,3 +65,5 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 }
 
 export const SESSION_COOKIE = "sos_session";
+/** Remembers browsers that have signed in successfully, so a stranger's wrong passwords cannot lock the owner out. */
+export const DEVICE_COOKIE = "sos_device";

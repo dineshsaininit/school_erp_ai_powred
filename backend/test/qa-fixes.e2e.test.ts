@@ -170,3 +170,48 @@ describe("QA: honest numbers with no data", () => {
     expect(keys).toEqual([...keys].sort((a, b) => a - b));
   });
 });
+
+describe("QA: wrong passwords cannot lock the owner out", () => {
+  const post = (b: object, cookie?: string) => {
+    const r = request(app.getHttpServer()).post("/api/v1/auth/session").set("Origin", ORIGIN);
+    return (cookie ? r.set("Cookie", cookie) : r).send(b);
+  };
+  const deviceOf = (res: request.Response) => ((res.headers["set-cookie"] as unknown as string[]) ?? []).find((c) => c.startsWith("sos_device="))!.split(";")[0];
+
+  it("lets the owner's known browser sign in while a stranger is blocked", async () => {
+    const email = "principal@aasiom.in";
+    const first = await post({ email, password: PASSWORD });
+    expect(first.status).toBe(200);
+    const device = deviceOf(first);
+    expect(device).toMatch(/^sos_device=.+\..+\..+/);
+    for (let i = 0; i < 10; i++) expect((await post({ email, password: "guess-" + i })).status).toBe(401);
+    expect((await post({ email, password: PASSWORD })).status).toBe(429);              // stranger: blocked even with the right password
+    expect((await post({ email, password: PASSWORD }, "sos_device=forged.value.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")).status).toBe(429); // forged cookie: ignored
+    expect((await post({ email, password: PASSWORD }, device)).status).toBe(200);      // owner's browser: still fine
+  });
+
+  it("slows down only the known browser that keeps typing the wrong password", async () => {
+    const email = "office@aasiom.in";
+    const device = deviceOf(await post({ email, password: PASSWORD }));
+    for (let i = 0; i < 5; i++) expect((await post({ email, password: "typo-" + i }, device)).status).toBe(401);
+    expect((await post({ email, password: PASSWORD }, device)).status).toBe(429);
+    expect((await post({ email, password: PASSWORD })).status).toBe(200);              // other devices are not affected
+  });
+
+  it("lifts the wait when the office sets a new password", async () => {
+    const admin = await as("admin@aasiom.in");
+    const users = (await admin.get("/users")).body as { id: string; email: string }[];
+    const target = users.find((u) => u.email === "rakesh.joshi@aasiom.in")!;
+    for (let i = 0; i < 10; i++) await post({ email: target.email, password: "nope-" + i });
+    expect((await post({ email: target.email, password: PASSWORD })).status).toBe(429);
+    expect((await admin.patch(`/users/${target.id}`, { password: "Office-Reset-2026!" })).status).toBe(200);
+    expect((await post({ email: target.email, password: "Office-Reset-2026!" })).status).toBe(200);
+  });
+
+  it("limits wrong current passwords on the change-password form", async () => {
+    const s = await as("accounts@aasiom.in").catch(() => null);
+    const me = s ?? await as("admin@aasiom.in");
+    for (let i = 0; i < 5; i++) expect((await me.post("/auth/password", { currentPassword: "bad-" + i, newPassword: "Whatever-2026!" })).status).toBe(400);
+    expect((await me.post("/auth/password", { currentPassword: PASSWORD, newPassword: "Whatever-2026!" })).status).toBe(429);
+  });
+});

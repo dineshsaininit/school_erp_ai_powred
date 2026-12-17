@@ -9,6 +9,7 @@ import { zId, zLifecycle, zName } from "../../common/validation";
 import { DB, type Db, type Tx } from "../../database/db";
 import { schoolMemberships, sessions, staff, students, userStudentLinks, users } from "../../database/schema";
 import { hashPassword, passwordProblem } from "../auth/password";
+import { AuthService } from "../auth/auth.service";
 
 const zRole = z.enum(["SCHOOL_ADMIN", "PRINCIPAL", "TEACHER", "ACCOUNTANT", "STAFF", "PARENT", "STUDENT"]);
 const Create = z.object({
@@ -23,7 +24,7 @@ const Patch_ = z.object({
 /** User accounts and their role in this school (admin only). Passwords are never returned. */
 @Controller("users")
 export class UsersController {
-  constructor(@Inject(DB) private readonly db: Db, private readonly audit: AuditService) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly audit: AuditService, private readonly auth: AuthService) {}
 
   @RequirePermission("users:read")
   @Get()
@@ -70,16 +71,23 @@ export class UsersController {
     const passwordHash = b.password ? await hashPassword(b.password) : undefined;
     await this.db.transaction(async (tx) => {
       if (b.fullName || passwordHash) await tx.update(users).set({ ...(b.fullName ? { fullName: b.fullName } : {}), ...(passwordHash ? { passwordHash } : {}) }).where(eq(users.id, id));
-      await tx.update(schoolMemberships).set({
+      const membership = {
         ...(b.role ? { role: b.role } : {}), ...(b.title !== undefined ? { title: b.title } : {}),
         ...(b.staffId !== undefined ? { staffId: b.staffId } : {}), ...(b.status ? { status: b.status } : {}),
-      }).where(eq(schoolMemberships.id, m.id));
+      };
+      // Only a password or name change leaves nothing to update here (an empty update is an error).
+      if (Object.keys(membership).length) await tx.update(schoolMemberships).set(membership).where(eq(schoolMemberships.id, m.id));
       if (b.studentIds) await this.setStudents(tx, ctx, id, b.studentIds);
       if (passwordHash || b.role || b.status === "INACTIVE") {
         await tx.update(sessions).set({ revokedAt: new Date() }).where(and(eq(sessions.userId, id), isNull(sessions.revokedAt)));
       }
       await this.audit.record(tx, ctx, b.status === "INACTIVE" ? "ARCHIVE" : "UPDATE", "user", id, `Updated user ${id} (${Object.keys(b).filter((k) => k !== "password").concat(b.password ? ["password"] : []).join(", ")})`);
     });
+    if (passwordHash) {
+      // A new password from the office also lifts any wait caused by wrong passwords from unknown devices.
+      const [u] = await this.db.select({ email: users.email }).from(users).where(eq(users.id, id));
+      if (u) this.auth.unlockAccount(u.email);
+    }
     return (await this.list(ctx)).find((u) => u.id === id);
   }
 
