@@ -59,7 +59,7 @@ export default function EnquiryPage() {
               <h2 className="mt-4 font-display text-2xl font-bold">Thank you, {f.guardianName.split(" ")[0]}!</h2>
               <p className="mt-2 text-muted">We have received the enquiry for <b className="text-fg">{f.applicantName}</b> ({f.gradeApplied}). Our team will contact you on {f.phone}.</p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
-                {SCHOOL.phoneRaw && <a href={`https://wa.me/${SCHOOL.phoneRaw}?text=${waText}`} target="_blank" rel="noreferrer"><Button><MessageCircle className="h-4 w-4" /> Also send on WhatsApp</Button></a>}
+                {SCHOOL.social.whatsapp && <a href={`${SCHOOL.social.whatsapp}?text=${waText}`} target="_blank" rel="noreferrer"><Button><MessageCircle className="h-4 w-4" /> Also send on WhatsApp</Button></a>}
                 <Button variant="outline" onClick={() => { setDone(false); setF({ applicantName: "", gradeApplied: "Nursery", guardianName: "", phone: "", note: "" }); }}>New enquiry</Button>
               </div>
             </div>
