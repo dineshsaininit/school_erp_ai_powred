@@ -24,7 +24,7 @@ function useBadges(role?: Role) {
   const ad = useApi(() => (mgmt || role === "STAFF" ? api.admissions.list() : Promise.resolve([])), [mgmt, role]);
   return {
     approvals: ap.data?.filter((a) => a.status === "PENDING").length ?? 0,
-    admissions: ad.data?.filter((a) => a.stage === "INQUIRY").length ?? 0,
+    admissions: ad.data?.filter((a) => a.stage === "INQUIRY" || (a.source === "WEBSITE" && a.stage === "APPLICATION")).length ?? 0,
   };
 }
 

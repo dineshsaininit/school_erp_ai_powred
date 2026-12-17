@@ -7,8 +7,9 @@ import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
 import type { Request } from "express";
 import { z } from "zod";
 import { Ctx, type RequestCtx, RequirePermission, Public } from "../../common/context";
-import { badRequest, notFound, tooMany, ZodPipe } from "../../common/errors";
+import { badRequest, notFound, ZodPipe } from "../../common/errors";
 import { LookupsService } from "../../common/lookups.service";
+import { limitPublic, RateLimiter } from "../../common/rate-limit";
 import { todayIn } from "../../common/util";
 import { zId } from "../../common/validation";
 import { DB, type Db } from "../../database/db";
@@ -49,7 +50,8 @@ const MAGIC: Record<string, number[]> = { "application/pdf": [0x25, 0x50, 0x44, 
 
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 const strip = <T extends { schoolId?: string }>(d: T) => { const { schoolId: _s, ...rest } = d; return rest; };
-const hits = new Map<string, number[]>();
+/** Public enquiry-chat limits: per visitor, plus an overall cap on AI answers (FAQ answers continue after it). */
+const chatLimiter = new RateLimiter();
 
 @Controller("ai")
 export class AiOfficeController {
@@ -191,6 +193,9 @@ export class AiOfficeController {
     if (!bytes.length || bytes.length > MAX_DOC_BYTES) throw badRequest("The file must be 5 MB or smaller");
     if (!MAGIC[b.mimeType].every((v, i) => bytes[i] === v)) throw badRequest("The file content does not match its type");
     if (!this.ai.enabled) return { available: false, missing: this.missing(a), note: "AI reading is not switched on. Enter the details by hand; the checklist above still applies." };
+    // Birth certificates and ID cards hold a child's identity: they go to the AI provider only if the school has
+    // explicitly allowed it (AI_DOCUMENT_READING=true), handoff P0-05.
+    if (!this.ai.documentReadingAllowed) return { available: false, missing: this.missing(a), note: "Reading documents with AI is turned off for this school, so the document was not sent anywhere. Enter the details by hand; the checklist above still applies." };
 
     const dataUsed = ["the uploaded document (read by the model, not stored)", "no other record data"];
     const r = await this.ai.complete(ctx, {
@@ -226,16 +231,13 @@ export class AiOfficeController {
   @Public()
   @Post("admissions/enquiry-chat")
   async enquiryChat(@Req() req: Request, @Body(new ZodPipe(Chat)) b: z.infer<typeof Chat>) {
-    const ip = req.ip ?? "unknown", now = Date.now();
-    const recent = (hits.get(ip) ?? []).filter((t) => now - t < 10 * 60_000);
-    if (recent.length >= 12) throw tooMany("You have asked a lot of questions. Please try again in a few minutes, or call the school office.");
-    hits.set(ip, [...recent, now]);
-    if (hits.size > 5000) hits.clear();
+    limitPublic(chatLimiter, req, "chat", [12, 10 * 60_000], [3_000, 86_400_000], "You have asked a lot of questions. Please try again in a few minutes, or call the school office.");
     const schoolId = await this.data.firstSchoolId();
     if (!schoolId) throw notFound("School");
     const school = await this.data.schoolInfo(schoolId);
     const faq = enquiryFaq(b.message, school);
-    if (!this.ai.enabled) return { answer: faq, source: "FAQ" };
+    // Strangers cannot spend the school's AI budget without limit: after the daily AI cap, answers come from the FAQ.
+    if (!this.ai.enabled || !chatLimiter.take("chat:ai", 300, 86_400_000)) return { answer: faq, source: "FAQ" };
     const r = await this.ai.complete({ schoolId, userId: null, role: "PUBLIC" }, {
       feature: "ENQUIRY_CHAT", dataUsed: ["the visitor's question", "general school information"], maxTokens: 350,
       system: `You answer admission enquiries for ${school.name}. Use only the facts below. If you do not know, say the office will help. Never ask for or accept personal details; send them to the enquiry form on this site. Never promise a seat. Reply in the visitor's language (English or Marathi), at most 4 sentences.\nFacts: ${school.name}${school.address ? `, ${school.address}` : ""}. Apply through the online enquiry form; the office then asks for an age proof (birth certificate or equivalent), the child's previous report if any, and a guardian ID. Admissions follow the RTE Act: there is no test or interview that screens children for Nursery to Class 2. Seats depend on the class; the office confirms availability.`,

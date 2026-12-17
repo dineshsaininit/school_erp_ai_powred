@@ -190,6 +190,7 @@ describe("SRS v2.1: settings and public admissions", () => {
     expect(r.body.screeningScoreAllowed).toBe(false);
     expect((await request(app.getHttpServer()).post("/api/v1/public/applications").send({ applicantName: "A B", gradeApplied: "Nursery", guardianName: "C D", phone: "+91 9000000001", aadhaar: "1234" })).status).toBe(400);
     const s = await request(app.getHttpServer()).get(`/api/v1/public/applications/${r.body.referenceNo}`);
-    expect(s.body).toMatchObject({ stage: "APPLICATION", applicant: "Asha" });
+    expect(s.body).toEqual({ referenceNo: r.body.referenceNo, stage: "APPLICATION" });
+    expect(r.body.referenceNo).toMatch(/^APP-\d{4}-\d{5}-[0-9A-F]{8}$/);
   });
 });

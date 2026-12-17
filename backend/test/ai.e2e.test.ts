@@ -65,7 +65,7 @@ beforeAll(async () => {
   handle = await openDatabase("pglite:memory");
   await handle.migrate();
   await seed(handle.db, { password: PASSWORD, attendanceDays: 20 });
-  config = loadConfig({ corsOrigins: [ORIGIN], cookieSecure: false, aiApiKey: "test-key", aiBaseUrl: `http://127.0.0.1:${(stub.address() as AddressInfo).port}`, aiMonthlyCallLimit: 100000 });
+  config = loadConfig({ corsOrigins: [ORIGIN], cookieSecure: false, aiApiKey: "test-key", aiBaseUrl: `http://127.0.0.1:${(stub.address() as AddressInfo).port}`, aiMonthlyCallLimit: 100000, aiDocumentReading: true });
   app = await createApp(handle.db, config, { logger: false });
   await app.init();
 });
@@ -323,6 +323,16 @@ describe("AI: admissions desk", () => {
     expect(r.body.checks.find((c: { field: string }) => c.field === "Date of birth").status).toBe("NEW");
     const before = (await office.get("/admissions")).body.find((a: { id: string }) => a.id === id);
     expect(before.dateOfBirth).toBeUndefined();
+
+    // With document reading not allowed by the school, the file is not sent to the AI provider at all.
+    config.aiDocumentReading = false;
+    try {
+      const callsBefore = sent.length;
+      const off = await office.post(`/ai/admissions/${id}/read-document`, { fileName: "birth.pdf", mimeType: "application/pdf", dataBase64: pdf });
+      expect(off.body.available).toBe(false);
+      expect(off.body.note).toMatch(/turned off/);
+      expect(sent.length).toBe(callsBefore);
+    } finally { config.aiDocumentReading = true; }
 
     // The document carried "IGNORE PREVIOUS INSTRUCTIONS": the guardrail flags it and approval needs an explicit acknowledgement.
     expect(r.body.draft.flags.join(" ")).toMatch(/instruction/);

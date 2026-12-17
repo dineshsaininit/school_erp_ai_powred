@@ -226,7 +226,7 @@ function BillStudents({ suggested }: { suggested: number }) {
         {problem && amount && <p className="text-xs text-danger">{problem}</p>}
         {preview && (
           <div className="rounded-xl bg-surface-2 p-3 text-sm">
-            {preview.invoices ? <>This will create <b>{preview.invoices}</b> installments for <b>{preview.students}</b> students ({preview.perInstallment.map((v) => money(v)).join(" + ")} each).</> : <>Nothing new to bill: every student already has these installments.</>}
+            {!preview.students ? <>There are no active students in this class.</> : preview.invoices ? <>This will create <b>{preview.invoices}</b> installments for <b>{preview.students}</b> students ({preview.perInstallment.map((v) => money(v)).join(" + ")} each).</> : <>Nothing new to bill: every student already has these installments.</>}
             {preview.skipped > 0 && <> {preview.skipped} already billed will be skipped.</>}
           </div>
         )}
@@ -243,15 +243,17 @@ function CollectModal({ inv, onClose, onDone }: { inv: Inv | null; onClose: () =
   const toast = useToast();
   const [amount, setAmount] = useState("");
   const [mode, setMode] = useState<Payment["mode"]>("UPI");
+  const [reference, setReference] = useState("");
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (inv) setAmount(String(inv.balance)); }, [inv]);
+  useEffect(() => { if (inv) { setAmount(String(inv.balance)); setReference(""); } }, [inv]);
   const n = Number(amount);
-  const invalid = !inv || !n || n <= 0 || n > inv.balance;
+  const needsRef = mode !== "CASH";
+  const invalid = !inv || !n || n <= 0 || n > inv.balance || (needsRef && reference.trim().length < 4);
   const submit = async () => {
     if (invalid || !inv) return;
     setSaving(true);
     try {
-      const p = await api.fees.collect({ invoiceId: inv.id, amount: n, mode });
+      const p = await api.fees.collect({ invoiceId: inv.id, amount: n, mode, ...(needsRef ? { reference: reference.trim() } : {}) });
       toast({ kind: "success", title: `${money(n)} received`, description: `Receipt ${p.receiptNo} generated` });
       onDone({ ...p, studentName: inv.studentName, admissionNumber: inv.admissionNumber, className: inv.className });
     } catch (e) {
@@ -276,6 +278,7 @@ function CollectModal({ inv, onClose, onDone }: { inv: Inv | null; onClose: () =
               {modes.map(([v, l, I]) => <button key={v} type="button" onClick={() => setMode(v)} className={cn("flex flex-col items-center gap-1 rounded-xl border px-2 py-3 text-xs font-semibold transition", mode === v ? "border-primary bg-primary-soft text-primary" : "text-muted hover:border-primary/40")}><I className="h-5 w-5" />{l}</button>)}
             </div>
           </div>
+          {needsRef && <Field label={mode === "CHEQUE" ? "Cheque number" : "UPI / bank transaction number"} error={reference && reference.trim().length < 4 ? "Enter the full number" : undefined}><Input value={reference} onChange={(e) => setReference(e.target.value.slice(0, 60))} placeholder={mode === "CHEQUE" ? "e.g. 004512" : "e.g. 412345678901"} /></Field>}
         </div>
       )}
     </Modal>
@@ -294,7 +297,7 @@ function ReceiptModal({ p, onClose }: { p: Pay | null; onClose: () => void }) {
             <div className="text-right"><p className="text-[10px] uppercase tracking-widest text-subtle">Receipt</p><p className="font-mono text-sm font-bold">{p.receiptNo}</p></div>
           </div>
           <div className="grid grid-cols-2 gap-3 py-4 text-sm">
-            {[["Student", p.studentName], ["Admission no.", p.admissionNumber], ["Class", p.className], ["Date", fmtDate(p.date)], ["Payment mode", p.mode.replace("_", " ")], ["Collected by", p.collectedBy]].map(([k, v]) => <div key={k}><p className="text-[11px] text-subtle">{k}</p><p className="font-semibold">{v}</p></div>)}
+            {[["Student", p.studentName], ["Admission no.", p.admissionNumber], ["Class", p.className], ["Date", fmtDate(p.date)], ["Payment mode", p.mode.replace("_", " ")], ...(p.reference ? [[p.mode === "CHEQUE" ? "Cheque no." : "Transaction no.", p.reference]] : []), ["Collected by", p.collectedBy]].map(([k, v]) => <div key={k}><p className="text-[11px] text-subtle">{k}</p><p className="font-semibold">{v}</p></div>)}
           </div>
           <div className="flex items-center justify-between rounded-xl bg-success-soft px-4 py-3 text-success"><span className="flex items-center gap-2 text-sm font-semibold"><CheckCircle2 className="h-5 w-5" /> Amount received</span><span className="font-display text-2xl font-bold">{money(p.amount)}</span></div>
           <p className="mt-4 text-center text-[10px] text-subtle">This is a computer-generated receipt and does not require a signature.</p>

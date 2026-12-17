@@ -184,6 +184,8 @@ export interface Payment {
   mode: "CASH" | "UPI" | "CARD" | "CHEQUE" | "NET_BANKING";
   date: string;
   collectedBy: string;
+  /** Transaction or cheque number for non-cash payments. */
+  reference?: string;
 }
 export interface FeeComponent { id: string; name: string; amount: number; frequency: "ANNUAL" | "TERM" | "ONE_TIME"; optional: boolean }
 
@@ -263,6 +265,9 @@ export interface AdmissionApplication {
   source: "WALK_IN" | "WEBSITE" | "REFERRAL" | "SOCIAL";
   createdAt: string;
   score?: number;
+  /** Website applications: the reference the parent was given, and their optional message. */
+  referenceNo?: string;
+  note?: string;
 }
 
 export interface TimetableSlot {

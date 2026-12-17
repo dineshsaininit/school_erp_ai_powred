@@ -2,22 +2,24 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Clock, Mail, MapPin, MessageCircle, Phone, Send } from "lucide-react";
-import { api, USE_MOCK } from "@/lib/api";
+import { api } from "@/lib/api";
 import { SCHOOL } from "@/lib/school";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui";
 import { Logo } from "@/components/layout/Logo";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { EnquiryChat } from "@/components/ai/EnquiryChat";
 
-const CLASSES = ["Nursery", "LKG", "UKG", ...Array.from({ length: 10 }, (_, i) => `Class ${i + 1}`)];
+const CLASSES = ["Nursery", "Jr. KG", "Sr. KG", ...Array.from({ length: 10 }, (_, i) => `Class ${i + 1}`)];
 
-/** Public admission enquiry (no sign-in). In demo mode it lands in the Admissions pipeline as an INQUIRY;
- *  against the real API it needs the proposed public endpoint (see INTEGRATION.md), and always offers WhatsApp. */
+/** Public admission enquiry (no sign-in). Saved through POST /public/applications; it appears on the Admissions
+ *  board for the office. If saving fails the parent is told to call, never shown a false "received". */
 export default function EnquiryPage() {
   const [f, setF] = useState({ applicantName: "", gradeApplied: "Nursery", guardianName: "", phone: "", note: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [ref, setRef] = useState("");
+  const [failed, setFailed] = useState("");
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((s) => ({ ...s, [k]: e.target.value }));
 
   const waText = encodeURIComponent(`Admission enquiry — ${f.applicantName} for ${f.gradeApplied}. Parent: ${f.guardianName}, ${f.phone}. ${f.note}`.trim());
@@ -31,11 +33,17 @@ export default function EnquiryPage() {
     setErrors(err);
     if (Object.keys(err).length) return;
     setBusy(true);
+    setFailed("");
     try {
-      if (USE_MOCK) await api.admissions.create({ applicantName: f.applicantName.trim(), gradeApplied: f.gradeApplied, guardianName: f.guardianName.trim(), phone: f.phone, source: "WEBSITE" });
-    } catch { /* still offer WhatsApp below */ }
-    setBusy(false);
-    setDone(true);
+      const r = await api.admissions.apply({ applicantName: f.applicantName.trim(), gradeApplied: f.gradeApplied, guardianName: f.guardianName.trim(), phone: f.phone.trim(), ...(f.note.trim() ? { note: f.note.trim() } : {}) });
+      setRef(r.referenceNo);
+      setDone(true);
+    } catch (e) {
+      // Never pretend it was received: the parent must know to call instead.
+      setFailed((e as Error).message || "Your enquiry could not be sent.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -58,9 +66,10 @@ export default function EnquiryPage() {
               <CheckCircle2 className="mx-auto h-14 w-14 text-success" />
               <h2 className="mt-4 font-display text-2xl font-bold">Thank you, {f.guardianName.split(" ")[0]}!</h2>
               <p className="mt-2 text-muted">We have received the enquiry for <b className="text-fg">{f.applicantName}</b> ({f.gradeApplied}). Our team will contact you on {f.phone}.</p>
+              {ref && <p className="mt-3 text-sm">Your reference number: <b className="font-mono">{ref}</b>. Please keep it if you call the office.</p>}
               <div className="mt-6 flex flex-wrap justify-center gap-3">
                 {SCHOOL.social.whatsapp && <a href={`${SCHOOL.social.whatsapp}?text=${waText}`} target="_blank" rel="noreferrer"><Button><MessageCircle className="h-4 w-4" /> Also send on WhatsApp</Button></a>}
-                <Button variant="outline" onClick={() => { setDone(false); setF({ applicantName: "", gradeApplied: "Nursery", guardianName: "", phone: "", note: "" }); }}>New enquiry</Button>
+                <Button variant="outline" onClick={() => { setDone(false); setRef(""); setF({ applicantName: "", gradeApplied: "Nursery", guardianName: "", phone: "", note: "" }); }}>New enquiry</Button>
               </div>
             </div>
           ) : (
@@ -72,6 +81,7 @@ export default function EnquiryPage() {
               <Field label="Message (optional)" className="sm:col-span-2"><Textarea rows={3} value={f.note} onChange={set("note")} placeholder="Previous school, preferred visit time, transport need…" /></Field>
               <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
                 <Button type="submit" loading={busy}><Send className="h-4 w-4" /> Submit enquiry</Button>
+                {failed && <p className="w-full text-sm text-danger">{failed} {SCHOOL.phone ? `Please call ${SCHOOL.phone}.` : "Please contact the school office."}</p>}
                 <p className="text-xs text-subtle">By submitting you agree to be contacted by the school about admissions.</p>
               </div>
             </form>

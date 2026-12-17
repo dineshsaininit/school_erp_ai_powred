@@ -165,7 +165,10 @@ describe("business rules", () => {
     const due = (await admin.get("/fees/invoices?status=OVERDUE&pageSize=1")).body.items[0];
     await admin.post("/fees/payments", { invoiceId: due.id, amount: due.balance + 1, mode: "CASH" }).expect(400);
     const p1 = (await admin.post("/fees/payments", { invoiceId: due.id, amount: 100, mode: "CASH" }).expect(201)).body;
-    const p2 = (await admin.post("/fees/payments", { invoiceId: due.id, amount: 100, mode: "UPI" }).expect(201)).body;
+    await admin.post("/fees/payments", { invoiceId: due.id, amount: 100, mode: "UPI" }).expect(400); // UPI needs its transaction number
+    const p2 = (await admin.post("/fees/payments", { invoiceId: due.id, amount: 100, mode: "UPI", reference: "412345678901" }).expect(201)).body;
+    expect(p2.reference).toBe("412345678901");
+    expect(p1.reference).toBeUndefined();
     const n = (r: string) => Number(r.split("/").pop());
     expect(n(p2.receiptNo)).toBe(n(p1.receiptNo) + 1);
     const inv = (await admin.get(`/fees/invoices?q=${encodeURIComponent(due.admissionNumber)}&pageSize=10`)).body.items.find((i: { id: string }) => i.id === due.id);
@@ -173,16 +176,15 @@ describe("business rules", () => {
     expect(inv.status).toBe("PARTIAL");
   });
 
-  it("lets a parent pay only their own children's invoices, online", async () => {
+  it("never lets a parent record a payment: there is no verified payment gateway yet", async () => {
     const parent = await as("parent@mail.com");
     const admin = await as("admin@aasiom.in");
-    const mine = (await admin.get(`/fees/invoices?studentId=${parentKids[0]}&pageSize=10`)).body.items.find((i: { balance: number }) => i.balance > 0);
+    await handle.db.execute(sql`insert into fee_invoices (id, school_id, student_id, installment, due_date, amount, concession, paid, status) values ('inv-parent-try', 'sch-aasiom', ${parentKids[0]}, 'Synthetic', '2027-01-31', 2000, 0, 0, 'PENDING')`);
     const other = (await admin.get("/fees/invoices?status=OVERDUE&pageSize=50")).body.items.find((i: { studentId: string }) => !parentKids.includes(i.studentId));
-    await parent.post("/fees/payments", { invoiceId: other.id, amount: 10, mode: "UPI" }).expect(403);
-    if (mine) {
-      await parent.post("/fees/payments", { invoiceId: mine.id, amount: 10, mode: "CASH" }).expect(400);
-      await parent.post("/fees/payments", { invoiceId: mine.id, amount: 10, mode: "UPI" }).expect(201);
-    }
+    await parent.post("/fees/payments", { invoiceId: other.id, amount: 10, mode: "UPI", reference: "12345678" }).expect(403);
+    await parent.post("/fees/payments", { invoiceId: "inv-parent-try", amount: 10, mode: "UPI", reference: "12345678" }).expect(403);
+    const after = (await admin.get(`/fees/invoices?studentId=${parentKids[0]}&pageSize=50`)).body.items.find((i: { id: string }) => i.id === "inv-parent-try");
+    expect(after.paid).toBe(0);
   });
 
   it("validates marks and locks published exams", async () => {

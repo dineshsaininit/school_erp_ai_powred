@@ -6,6 +6,10 @@ import { openDatabase } from "./database/db";
 
 async function main() {
   const config = loadConfig();
+  // The live site must never fall back to a throw-away local database (data would vanish on every restart).
+  if (config.nodeEnv === "production" && config.databaseUrl.startsWith("pglite:")) {
+    throw new Error("DATABASE_URL must point to the PostgreSQL database in production. Refusing to start with a local database.");
+  }
   const handle = await openDatabase(config.databaseUrl);
   await handle.migrate();
   const app = await createApp(handle.db, config);

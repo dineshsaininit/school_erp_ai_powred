@@ -106,6 +106,7 @@ export const httpApi: Api = {
     decide: (id, decision, note) => post(`/approvals/${id}/decision`, { decision, ...(note?.trim() ? { note: note.trim() } : {}) }),                           // ✔
   },
   admissions: {
+    apply: (a) => post("/public/applications", a),
     list: () => get("/admissions"),                                                                      // ✔
     move: (id, stage) => patch(`/admissions/${id}`, { stage }),                                          // ✔
     create: (a) => post("/admissions", a),                                                               // ✔

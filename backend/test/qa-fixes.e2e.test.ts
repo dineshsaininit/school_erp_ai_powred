@@ -8,12 +8,14 @@ import { createApp } from "../src/app.factory";
 import { loadConfig } from "../src/config";
 import { openDatabase, type DbHandle } from "../src/database/db";
 import { seed } from "../src/database/seed/seed";
+import { hashPassword } from "../src/modules/auth/password";
 
 /** Behaviour added in the December 2026 QA pass: no fake saves, honest empty data. */
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "Test-pass-2026";
 let app: INestApplication;
 let handle: DbHandle;
+let config: ReturnType<typeof loadConfig>;
 
 async function as(email: string, password = PASSWORD) {
   const res = await request(app.getHttpServer()).post("/api/v1/auth/session").set("Origin", ORIGIN).send({ email, password });
@@ -34,7 +36,8 @@ beforeAll(async () => {
   handle = await openDatabase("pglite:memory");
   await handle.migrate();
   await seed(handle.db, { password: PASSWORD, attendanceDays: 5 });
-  app = await createApp(handle.db, loadConfig({ corsOrigins: [ORIGIN], cookieSecure: false }), { logger: false });
+  config = loadConfig({ corsOrigins: [ORIGIN], cookieSecure: false });
+  app = await createApp(handle.db, config, { logger: false });
   await app.init();
 });
 afterAll(async () => {
@@ -69,7 +72,7 @@ describe("QA: fees", () => {
     await handle.db.execute(sql`insert into fee_invoices (id, school_id, student_id, installment, due_date, amount, concession, paid, status) values ('inv-qa-pay', 'sch-aasiom', ${kid}, 'QA due', '2027-01-31', 3000, 0, 0, 'PENDING')`);
     const inv = (await parent.get(`/students/${kid}/profile`)).body.invoices.find((i: { amount: number; concession: number; paid: number }) => i.amount - i.concession - i.paid > 0);
     expect(inv).toBeTruthy();
-    const r = await parent.post("/fees/payments", { invoiceId: inv.id, amount: 100, mode: "UPI" });
+    const r = await parent.post("/fees/payments", { invoiceId: inv.id, amount: 100, mode: "UPI", reference: "412345678901" });
     expect(r.status).toBe(403);
     expect(String(r.body.message)).toMatch(/school office/i);
   });
@@ -213,5 +216,45 @@ describe("QA: wrong passwords cannot lock the owner out", () => {
     const me = s ?? await as("admin@aasiom.in");
     for (let i = 0; i < 5; i++) expect((await me.post("/auth/password", { currentPassword: "bad-" + i, newPassword: "Whatever-2026!" })).status).toBe(400);
     expect((await me.post("/auth/password", { currentPassword: PASSWORD, newPassword: "Whatever-2026!" })).status).toBe(429);
+  });
+});
+
+describe("QA: director's P0 containment items", () => {
+  const pub = () => request(app.getHttpServer());
+  const enquiry = (i: number) => ({ applicantName: `Child ${i} Test`, gradeApplied: "Class 1", guardianName: "Parent Test", phone: "+91 9000000100", note: i === 0 ? "Needs the school bus from Ankali" : undefined });
+
+  it("saves a website enquiry with the parent's note and an unguessable reference; the lookup shows only the stage", async () => {
+    const r = await pub().post("/api/v1/public/applications").set("Origin", ORIGIN).send(enquiry(0));
+    expect(r.status).toBe(201);
+    expect(r.body.referenceNo).toMatch(/^APP-\d{4}-\d{5}-[0-9A-F]{8}$/);
+    const s = await pub().get(`/api/v1/public/applications/${r.body.referenceNo}`);
+    expect(s.body).toEqual({ referenceNo: r.body.referenceNo, stage: "APPLICATION" });
+    const guess = r.body.referenceNo.replace(/-[0-9A-F]{8}$/, "");
+    expect((await pub().get(`/api/v1/public/applications/${guess}`)).status).toBe(404);
+    const office = await as("office@aasiom.in");
+    const row = (await office.get("/admissions")).body.find((a: { referenceNo?: string }) => a.referenceNo === r.body.referenceNo);
+    expect(row.note).toBe("Needs the school bus from Ankali");
+  });
+
+  it("limits how many enquiries one visitor can send", async () => {
+    const codes: number[] = [];
+    for (let i = 1; i <= 6; i++) codes.push((await pub().post("/api/v1/public/applications").set("Origin", ORIGIN).set("X-Forwarded-For", "203.0.113.9").send(enquiry(i))).status);
+    expect(codes.filter((c) => c === 201).length).toBeLessThanOrEqual(5);
+    expect(codes.at(-1)).toBe(429);
+  });
+
+  it("refuses the published demo password on the live site", async () => {
+    const admin = await as("admin@aasiom.in");
+    const users = (await admin.get("/users")).body as { id: string; email: string }[];
+    const u = users.find((x) => x.email === "student@aasiom.in")!;
+    expect((await admin.patch(`/users/${u.id}`, { password: "Aasiom@2026" })).status).toBe(400); // cannot be set again
+    await handle.db.execute(sql`update users set password_hash = ${await hashPassword("Aasiom@2026")} where id = ${u.id}`); // an old account that still has it
+    config.nodeEnv = "production";
+    try {
+      const r = await pub().post("/api/v1/auth/session").set("Origin", ORIGIN).send({ email: u.email, password: "Aasiom@2026" });
+      expect(r.status).toBe(401);
+      expect(r.body.message).toMatch(/demo password/);
+    } finally { config.nodeEnv = "test"; }
+    expect((await pub().post("/api/v1/auth/session").set("Origin", ORIGIN).send({ email: u.email, password: "Aasiom@2026" })).status).toBe(200);
   });
 });

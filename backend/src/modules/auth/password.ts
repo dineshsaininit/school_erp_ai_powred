@@ -30,5 +30,6 @@ export const hashToken = (token: string) => createHash("sha256").update(token).d
 export function passwordProblem(pw: string): string | null {
   if (pw.length < 10) return "Password must be at least 10 characters";
   if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return "Password must contain letters and numbers";
+  if (["aasiom@2026", (process.env.SEED_DEMO_PASSWORD ?? "").toLowerCase()].includes(pw.toLowerCase())) return "That is the published demo password. Choose a different one";
   return null;
 }

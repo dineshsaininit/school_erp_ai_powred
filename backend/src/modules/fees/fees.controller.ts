@@ -17,7 +17,11 @@ import { invoiceOut, invoiceStatus, paymentOut } from "../students/students.serv
 const zMode = z.enum(["CASH", "UPI", "CARD", "CHEQUE", "NET_BANKING"]);
 const InvoiceQuery = z.object({ status: zOpt(z.enum(["PAID", "PARTIAL", "PENDING", "OVERDUE"])), q: zOpt(z.string().max(100)), studentId: zOpt(zId), ...zPage });
 const PaymentQuery = z.object({ studentId: zOpt(zId), ...zPage });
-const Collect = z.object({ invoiceId: zId, amount: z.number().int().positive().max(10_000_000), mode: zMode }).strict();
+const Collect = z.object({
+  invoiceId: zId, amount: z.number().int().positive().max(10_000_000), mode: zMode,
+  /** UPI/bank transaction number or cheque number. Required for every mode except cash (handoff A02). */
+  reference: z.string().trim().max(60).optional(),
+}).strict().refine((b) => b.mode === "CASH" || (b.reference ?? "").length >= 4, { message: "Enter the UPI / bank transaction number or cheque number", path: ["reference"] });
 const zFreq = z.enum(["ANNUAL", "TERM", "ONE_TIME"]);
 const ComponentCreate = z.object({ name: z.string().trim().min(1).max(80), amount: z.number().int().min(0).max(10_000_000), frequency: zFreq, optional: z.boolean().optional() }).strict();
 const ComponentPatch = ComponentCreate.partial().strict();
@@ -224,7 +228,7 @@ export class FeesController {
       const [p] = await tx.insert(payments).values({
         id: newId("pay"), schoolId: ctx.schoolId, receiptNo: `RCPT/${today.slice(2, 4)}/${String(n).padStart(5, "0")}`,
         studentId: inv.studentId, invoiceId: inv.id, amount: b.amount, mode: b.mode, date: today,
-        collectedBy: office ? ctx.name : `Online (${ctx.name})`, collectedByUserId: ctx.userId,
+        collectedBy: ctx.name, collectedByUserId: ctx.userId, reference: b.mode === "CASH" ? null : b.reference!,
       }).returning();
       await this.audit.record(tx, ctx, "PAYMENT", "fee_payment", p.id, `Recorded ₹${b.amount.toLocaleString("en-IN")} via ${b.mode} on invoice ${inv.id} (receipt ${p.receiptNo})`);
       return paymentOut(p);

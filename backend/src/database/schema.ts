@@ -436,6 +436,8 @@ export const payments = pgTable("payments", {
   date: date("date", { mode: "string" }).notNull(),
   collectedBy: text("collected_by").notNull(),
   collectedByUserId: text("collected_by_user_id").references(() => users.id, { onDelete: "restrict" }),
+  /** UPI / bank transaction number or cheque number for non-cash payments. */
+  reference: text("reference"),
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex("payments_receipt_uq").on(t.schoolId, t.receiptNo),
@@ -574,6 +576,8 @@ export const admissions = pgTable("admissions", {
   ageProof: text("age_proof"),
   dateOfBirth: date("date_of_birth", { mode: "string" }),
   email: text("email"),
+  /** Optional message from the public enquiry form. */
+  note: text("note"),
 }, (t) => [check("admissions_score_range", sql`${t.score} is null or ${t.score} between 0 and 100`)]);
 
 export const calendarEvents = pgTable("calendar_events", {

@@ -412,6 +412,7 @@ export const invoiceOut = (i: typeof feeInvoices.$inferSelect, today = todayIn()
 });
 export const paymentOut = (p: typeof payments.$inferSelect) => ({
   id: p.id, receiptNo: p.receiptNo, studentId: p.studentId, invoiceId: p.invoiceId, amount: p.amount, mode: p.mode, date: p.date, collectedBy: p.collectedBy,
+  ...(p.reference ? { reference: p.reference } : {}),
 });
 export const examOut = (e: typeof exams.$inferSelect) => ({
   id: e.id, name: e.name, term: e.term, startDate: e.startDate, endDate: e.endDate, maxMarks: e.maxMarks, status: e.status,

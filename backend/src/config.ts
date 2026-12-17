@@ -36,6 +36,8 @@ export interface AppConfig {
   aiModel: string;
   aiBaseUrl: string;
   aiMonthlyCallLimit: number;
+  /** Send uploaded admission documents (birth certificates, ID cards) to the AI provider. Off unless the school agrees. */
+  aiDocumentReading: boolean;
   /** Run the weekly coverage nudges and attendance alerts in-process (Mondays). */
   aiScheduler: boolean;
 }
@@ -59,6 +61,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     aiModel: env.AI_MODEL || "claude-haiku-5-5",
     aiBaseUrl: (env.AI_BASE_URL || "https://api.anthropic.com").replace(/\/$/, ""),
     aiMonthlyCallLimit: num(env.AI_MONTHLY_CALL_LIMIT, 2000),
+    aiDocumentReading: env.AI_DOCUMENT_READING === "true",
     aiScheduler: env.AI_SCHEDULER === "true",
     ...overrides,
   };

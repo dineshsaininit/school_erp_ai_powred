@@ -316,7 +316,7 @@ export function OfficeDashboard() {
   const adm = useApi(() => api.admissions.list());
   const docs = useApi(() => srs.docRequests().catch(() => []));
   const notices = useApi(() => api.notices.list());
-  const enquiries = adm.data?.filter((a) => a.stage === "INQUIRY") ?? [];
+  const enquiries = adm.data?.filter((a) => a.stage === "INQUIRY" || (a.source === "WEBSITE" && a.stage === "APPLICATION")) ?? [];
   const openDocs = docs.data?.filter((d) => ["SUBMITTED", "VERIFICATION", "NEEDS_INFO", "APPROVED", "AWAITING_CLEARANCE"].includes(d.status)) ?? [];
   return (
     <>

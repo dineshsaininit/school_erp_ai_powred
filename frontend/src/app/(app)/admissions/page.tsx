@@ -108,6 +108,12 @@ export default function AdmissionsPage() {
             <div className="grid grid-cols-2 gap-3">
               {[["Guardian", sel.guardianName], ["Phone", sel.phone], ["Source", SRC[sel.source][1]], ["Stage", STAGES.find((s) => s.id === sel.stage)?.label]].map(([k, v]) => <div key={k} className="rounded-xl bg-surface-2 p-3"><p className="text-[11px] text-muted">{k}</p><p className="font-semibold">{v}</p></div>)}
             </div>
+            {(sel.referenceNo || sel.note) && (
+              <div className="rounded-xl border p-3">
+                {sel.referenceNo && <p className="text-xs text-muted">Reference <span className="font-mono text-fg">{sel.referenceNo}</span></p>}
+                {sel.note && <p className="mt-1 whitespace-pre-line">{sel.note}</p>}
+              </div>
+            )}
             <div>
               <p className="label">Document checklist</p>
               {["Birth certificate", "Previous school leaving certificate", "Passport-size photographs", "Address proof"].map((d, i) => (

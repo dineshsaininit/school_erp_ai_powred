@@ -37,6 +37,8 @@ export class AiService {
   constructor(@Inject(DB) private readonly db: Db, @Inject(APP_CONFIG) readonly config: AppConfig, private readonly audit: AuditService) {}
 
   get enabled() { return Boolean(this.config.aiApiKey); }
+  /** Whether identity documents may be sent to the AI provider (off unless the school opts in). */
+  get documentReadingAllowed() { return this.config.aiDocumentReading; }
 
   async usageThisMonth(schoolId: string) {
     const start = new Date(); start.setUTCDate(1); start.setUTCHours(0, 0, 0, 0);

@@ -249,7 +249,7 @@ export const mockApi = {
       return wait(pageOf(rows, p.page, p.pageSize));
     },
     components: async () => wait(D.feeComponents),
-    async collect(input: { invoiceId: string; amount: number; mode: Payment["mode"] }) {
+    async collect(input: { invoiceId: string; amount: number; mode: Payment["mode"]; reference?: string }) {
       const inv = D.feeInvoices.find((i) => i.id === input.invoiceId);
       if (!inv) throw new Error("Invoice not found");
       inv.paid += input.amount;
@@ -346,6 +346,12 @@ export const mockApi = {
   },
 
   admissions: {
+    /** Public enquiry form (no sign-in). Returns the reference the parent keeps. */
+    async apply(a: { applicantName: string; gradeApplied: string; guardianName: string; phone: string; note?: string }) {
+      const item: AdmissionApplication = { applicantName: a.applicantName, gradeApplied: a.gradeApplied, guardianName: a.guardianName, phone: a.phone, source: "WEBSITE", id: `adm-n${D.admissions.length + 1}`, createdAt: D.TODAY, stage: "INQUIRY" } as AdmissionApplication;
+      D.admissions.unshift(item);
+      return wait({ referenceNo: `APP-2026-${String(D.admissions.length).padStart(5, "0")}-DEMO0000` }, 400);
+    },
     list: async () => wait(D.admissions),
     async move(id: string, stage: AdmissionStage) { const a = D.admissions.find((x) => x.id === id)!; a.stage = stage; return wait(a, 250); },
     async create(a: Omit<AdmissionApplication, "id" | "createdAt" | "stage">) { const item: AdmissionApplication = { ...a, id: `adm-n${D.admissions.length + 1}`, createdAt: D.TODAY, stage: "INQUIRY" }; D.admissions.unshift(item); return wait(item, 500); },

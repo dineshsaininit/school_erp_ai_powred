@@ -12,6 +12,9 @@ import { hashPassword, hashToken, newSessionToken, passwordProblem, verifyPasswo
 
 export const APP_CONFIG = Symbol("APP_CONFIG");
 
+/** Passwords published with the demo (README, seed output). */
+export const DEMO_PASSWORDS = () => ["Aasiom@2026", process.env.SEED_DEMO_PASSWORD ?? ""].filter(Boolean);
+
 export interface SessionUser {
   id: string; name: string; email: string; role: Role; title: string; linkedIds?: string[];
 }
@@ -115,6 +118,11 @@ export class AuthService {
     }
     // The account-wide count is not reset here: a stranger's guesses still count after the owner signs in elsewhere.
     if (known) this.throttle.clear(bucket);
+    // The published demo password is never accepted on the live site, even if an account still has it.
+    if (this.cfg.nodeEnv === "production" && DEMO_PASSWORDS().includes(password)) {
+      this.log.warn(`Blocked demo-password sign-in for ${key}`);
+      throw unauthorized("This account still has the demo password. Ask the school office to set a new one in Settings → Users.");
+    }
 
     const token = newSessionToken();
     const now = new Date();
