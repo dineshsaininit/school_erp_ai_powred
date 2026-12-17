@@ -1,4 +1,4 @@
-import { marksBarred } from "../../common/stages";
+import { marksBarred, stageForGradeName } from "../../common/stages";
 import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { AuditService } from "../../common/audit.service";
@@ -240,7 +240,7 @@ export class StudentsService {
       ? await this.db.select({ sourceRef: students.sourceRef, remarks: students.remarks }).from(students).where(eq(students.id, id))
       : [];
 
-    const stageBarred = !!active && marksBarred(lk.grade.get(active.gradeId)?.name ?? "");
+    const stageBarred = !!active && marksBarred(stageForGradeName(lk.grade.get(active.gradeId)?.name));
     const results = (stageBarred ? [] : published).map((ex) => {
       const rows = marks.filter((m) => m.examId === ex.id);
       const total = rows.reduce((a, m) => a + (m.obtained ?? 0), 0), max = rows.reduce((a, m) => a + m.max, 0);

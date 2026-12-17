@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { ArrowRight, Globe, Megaphone, Phone, Plus, Search, Footprints, UserPlus, Users2 } from "lucide-react";
+import { screeningAllowed, stageForClassName } from "@/lib/stages";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import type { AdmissionApplication, AdmissionStage } from "@/lib/types";
@@ -12,7 +13,7 @@ const STAGES: { id: AdmissionStage; label: string; color: string; hint: string }
   { id: "INQUIRY", label: "Inquiry", color: "var(--series-1)", hint: "New leads" },
   { id: "APPLICATION", label: "Application", color: "var(--series-7)", hint: "Form submitted" },
   { id: "VERIFICATION", label: "Document check", color: "var(--series-4)", hint: "Birth cert., TC, photos" },
-  { id: "DECISION", label: "Decision", color: "var(--series-2)", hint: "Interaction / approval" },
+  { id: "DECISION", label: "Decision", color: "var(--series-2)", hint: "Review and approval" },
   { id: "ENROLLED", label: "Enrolled", color: "var(--series-3)", hint: "Admission confirmed" },
 ];
 const SRC = { WALK_IN: [Footprints, "Walk-in"], WEBSITE: [Globe, "Website"], REFERRAL: [Users2, "Referral"], SOCIAL: [Megaphone, "Social"] } as const;
@@ -86,7 +87,7 @@ export default function AdmissionsPage() {
                           <span className="flex items-center gap-1"><I className="h-3.5 w-3.5" /> {l}</span>
                           <span className="truncate pl-2">{relativeDays(a.createdAt)}</span>
                         </div>
-                        {/* Screening scores are not shown: RTE Act s.13 bars screening at admission. */}
+                        {a.score != null && screeningAllowed(stageForClassName(a.gradeApplied)) && <div className="mt-2"><Badge tone={a.score >= 80 ? "success" : "info"}>Interaction {a.score}/100</Badge></div>}
                       </div>
                     );
                   })}

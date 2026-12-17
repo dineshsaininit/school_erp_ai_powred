@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { LookupsService } from "../../common/lookups.service";
-import { stageOfGrade } from "../../common/stages";
+import { stageForGradeName } from "../../common/stages";
 import { addDays, newId, todayIn } from "../../common/util";
 import { DB, type Db } from "../../database/db";
 import { aiInbox, attendanceEntries, hpcCompetencies, hpcObservations, schools } from "../../database/schema";
@@ -47,7 +47,7 @@ export class AiAlertsService implements OnModuleInit, OnModuleDestroy {
     const lk = await this.lookups.load(schoolId);
     const sec = lk.section.get(sectionId);
     if (!sec) return undefined;
-    const stage = stageOfGrade(lk.grade.get(sec.gradeId)?.name ?? "");
+    const stage = stageForGradeName(lk.grade.get(sec.gradeId)?.name ?? "");
     const roster = await this.data.roster(schoolId, sectionId);
     const comps = await this.db.select().from(hpcCompetencies).where(and(eq(hpcCompetencies.schoolId, schoolId), eq(hpcCompetencies.stage, stage))).orderBy(asc(hpcCompetencies.position));
     const obs = roster.length ? await this.db.select({ s: hpcObservations.studentId, c: hpcObservations.competencyId }).from(hpcObservations)

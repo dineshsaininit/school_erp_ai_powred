@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { BadgePercent, BarChart3, BookOpenCheck, CalendarCheck2, ClipboardList, Download, FileSpreadsheet, FileText, IndianRupee, Loader2, Users, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
+import { marksBarred, stageForClassName } from "@/lib/stages";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { cn, compactMoney, downloadCsv, todayIso } from "@/lib/utils";
@@ -9,7 +10,6 @@ import { Badge, Card, CardHeader, PageHeader, Segmented, Skeleton } from "@/comp
 import { Bars, Donut, Legend, S } from "@/components/charts";
 import { useToast } from "@/components/ui/toast";
 
-const foundational = (g: string) => { const n = g.toLowerCase(); if (/nursery|kg|kindergarten/.test(n)) return true; const m = n.match(/(\d+)/); return !!m && Number(m[1]) <= 2; };
 type Structure = Awaited<ReturnType<typeof api.academics.structure>>;
 type ExamRow = Awaited<ReturnType<typeof api.exams.list>>[number];
 /** The most recent exam with results (published first, else open for marks). */
@@ -17,7 +17,7 @@ const latestExam = (l: ExamRow[]) => [...l].reverse().find((e) => e.status === "
 /** Classes that take marks (Class 3 upward) and have students, highest class first. */
 const marksSections = (st: Structure) => {
   const g = new Map(st.grades.map((x) => [x.id, x]));
-  return st.sections.filter((x) => (x.strength ?? 0) > 0 && !foundational(g.get(x.gradeId)?.name ?? x.label))
+  return st.sections.filter((x) => (x.strength ?? 0) > 0 && !marksBarred(stageForClassName(g.get(x.gradeId)?.name ?? x.label)))
     .sort((a, b) => (g.get(b.gradeId)?.displayOrder ?? 0) - (g.get(a.gradeId)?.displayOrder ?? 0) || a.label.localeCompare(b.label));
 };
 
