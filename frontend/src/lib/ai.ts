@@ -4,6 +4,7 @@
  * publishes anything; approval goes through ai.approve().
  */
 import { USE_MOCK } from "./api";
+import { remembered, sessionEnded, writing } from "./api/remember";
 
 const BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "") + "/api/v1";
 
@@ -13,7 +14,12 @@ async function call<T>(method: string, path: string, body?: unknown, query?: Rec
   if (USE_MOCK) throw new AiError(0, "The AI assistant needs the live backend. Run with NEXT_PUBLIC_USE_MOCK=false.");
   const url = new URL(BASE + path, window.location.origin);
   for (const [k, v] of Object.entries(query ?? {})) if (v) url.searchParams.set(k, v);
+  const send = () => exchange<T>(method, url, body);
+  return method === "GET" ? remembered(url.href, send) : writing(send);
+}
+async function exchange<T>(method: string, url: URL, body?: unknown): Promise<T> {
   const res = await fetch(url, { method, credentials: "include", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+  if (res.status === 401) sessionEnded();
   const data = await res.json().catch(() => undefined);
   if (!res.ok) throw new AiError(res.status, (data as { message?: string })?.message ?? res.statusText, data);
   return data as T;

@@ -22,8 +22,10 @@ export class TimetableController {
   async forSection(@Ctx() ctx: RequestCtx, @Param("sectionId") sectionId: string) {
     // Families see only their own children's sections; staff may view any section's timetable.
     if (this.scope.isFamily(ctx)) await this.scope.assertSection(ctx, sectionId);
-    const lk = await this.lookups.load(ctx.schoolId);
-    const rows = await this.db.select().from(timetableSlots).where(and(eq(timetableSlots.schoolId, ctx.schoolId), eq(timetableSlots.sectionId, sectionId))).orderBy(asc(timetableSlots.day), asc(timetableSlots.period));
+    const [lk, rows] = await Promise.all([
+      this.lookups.load(ctx.schoolId),
+      this.db.select().from(timetableSlots).where(and(eq(timetableSlots.schoolId, ctx.schoolId), eq(timetableSlots.sectionId, sectionId))).orderBy(asc(timetableSlots.day), asc(timetableSlots.period)),
+    ]);
     return rows.map((t) => ({
       sectionId: t.sectionId, day: t.day, period: t.period, subjectId: t.subjectId, staffId: t.staffId ?? "",
       subject: lk.subject.get(t.subjectId)?.name ?? "", code: lk.subject.get(t.subjectId)?.code ?? "", teacher: t.staffId ? lk.staffName.get(t.staffId) ?? "—" : "—",

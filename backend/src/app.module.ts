@@ -1,10 +1,11 @@
 import { type DynamicModule, Global, Module } from "@nestjs/common";
-import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import type { AppConfig } from "./config";
 import { AuditService } from "./common/audit.service";
 import { AuthGuard } from "./common/auth.guard";
 import { CountersService } from "./common/counters.service";
 import { ApiExceptionFilter } from "./common/errors";
+import { ForgetOnWrite, FreshService } from "./common/fresh.service";
 import { LookupsService } from "./common/lookups.service";
 import { ScopeService } from "./common/scope.service";
 import { DB, type Db } from "./database/db";
@@ -55,7 +56,8 @@ export class AppModule {
         { provide: APP_CONFIG, useValue: config },
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: ApiExceptionFilter },
-        AuthService, AuditService, ScopeService, LookupsService, CountersService, StudentsService, FeeRemindersService,
+        { provide: APP_INTERCEPTOR, useClass: ForgetOnWrite },
+        FreshService, AuthService, AuditService, ScopeService, LookupsService, CountersService, StudentsService, FeeRemindersService,
         AiService, AiDataService, AiAlertsService,
       ],
     };

@@ -335,3 +335,52 @@ describe("QA: two-step sign-in, mobile-number sign-in and bulk parent logins", (
     expect(r.status).toBe(409);
   });
 });
+
+describe("QA: the short memory for speed never shows outdated answers", () => {
+  const signOut = (cookie: string) => request(app.getHttpServer()).delete("/api/v1/auth/session").set("Cookie", cookie).set("Origin", ORIGIN);
+  const me = (cookie: string) => request(app.getHttpServer()).get("/api/v1/auth/me").set("Cookie", cookie);
+
+  it("asks the database fewer questions the second time", async () => {
+    const admin = await as("admin@aasiom.in");
+    await admin.get("/homework").expect(200);
+    const client = (handle.db as unknown as { session: { client: { query: (...a: unknown[]) => unknown } } }).session.client;
+    const real = client.query; let n = 0;
+    client.query = function (...a: unknown[]) { n++; return real.apply(client, a); };
+    try { await admin.get("/auth/me").expect(200); expect(n).toBe(0); await admin.get("/homework").expect(200); } finally { client.query = real; }
+    expect(n).toBeLessThanOrEqual(4);
+  });
+
+  it("ends a session at once on sign-out", async () => {
+    const r = await login("accounts@aasiom.in", PASSWORD);
+    const cookie = (r.headers["set-cookie"] as unknown as string[]).find((c) => c.startsWith("sos_session="))!.split(";")[0];
+    expect((await me(cookie)).status).toBe(200);
+    await signOut(cookie);
+    expect((await me(cookie)).status).toBe(401);
+  });
+
+  it("applies a new role and a blocked account to people who are already signed in", async () => {
+    const admin = await as("admin@aasiom.in");
+    const made = await admin.post("/users", { email: "temp.clerk@example.in", fullName: "Temp Clerk", password: "Clerk-pass-2026", role: "PRINCIPAL" });
+    expect(made.status).toBeLessThan(300);
+    const clerk = await as("temp.clerk@example.in", "Clerk-pass-2026").catch(() => null);
+    const id = ((await admin.get("/users")).body as { id: string; email: string }[]).find((u) => u.email === "temp.clerk@example.in")!.id;
+    expect(clerk).toBeTruthy();
+    await handle.db.execute(sql`update users set must_change_password = false where id = ${id}`);
+    await admin.patch(`/users/${id}`, { title: "Clerk" }).expect(200);
+    expect((await clerk!.get("/audit-events")).status).toBe(200);
+    await admin.patch(`/users/${id}`, { status: "INACTIVE" }).expect(200);
+    expect((await clerk!.get("/auth/me")).status).toBe(401);
+  });
+
+  it("shows a renamed subject straight away", async () => {
+    const admin = await as("admin@aasiom.in");
+    const sec = (await admin.get("/academics/structure")).body.sections.find((s: { id: string }) => s.id === "sec-10-A") ?? (await admin.get("/academics/structure")).body.sections[0];
+    const before = (await admin.get(`/timetable/sections/${sec.id}`)).body as { subjectId: string; subject: string }[];
+    expect(before.length).toBeGreaterThan(0);
+    const { subjectId, subject } = before[0];
+    await admin.patch(`/subjects/${subjectId}`, { name: "Renamed Subject" }).expect(200);
+    const after = (await admin.get(`/timetable/sections/${sec.id}`)).body as { subjectId: string; subject: string }[];
+    expect(after.find((t) => t.subjectId === subjectId)!.subject).toBe("Renamed Subject");
+    await admin.patch(`/subjects/${subjectId}`, { name: subject }).expect(200);
+  });
+});

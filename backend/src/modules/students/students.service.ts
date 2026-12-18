@@ -1,6 +1,6 @@
 import { marksBarred, stageForGradeName } from "../../common/stages";
 import { Inject, Injectable } from "@nestjs/common";
-import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lte, sql, type SQLWrapper } from "drizzle-orm";
 import { AuditService } from "../../common/audit.service";
 import type { RequestCtx } from "../../common/context";
 import { badRequest, conflict, notFound } from "../../common/errors";
@@ -111,7 +111,7 @@ export class StudentsService {
   }
 
   /** Attendance % per student over the current academic year. */
-  async attendanceCounts(schoolId: string, only?: string[]) {
+  async attendanceCounts(schoolId: string, only?: string[] | SQLWrapper) {
     const rows = await this.db.select({
       studentId: attendanceEntries.studentId,
       p: sql<string>`count(*) filter (where ${attendanceEntries.mark} = 'P')`,
@@ -133,10 +133,12 @@ export class StudentsService {
       only = (await this.db.selectDistinct({ id: enrollments.studentId }).from(enrollments)
         .where(and(eq(enrollments.schoolId, ctx.schoolId), eq(enrollments.status, "ACTIVE"), inArray(enrollments.sectionId, secs.length ? secs : ["-"])))).map((r) => r.id);
     }
-    let rows = await this.rows(ctx.schoolId, only);
-    if (f.q?.trim()) {
+    const q = f.q?.trim() ? f.q : undefined;
+    const [all, details] = await Promise.all([this.rows(ctx.schoolId, only), q ? this.searchDetails(ctx.schoolId, only) : undefined]);
+    let rows = all;
+    if (q && details) {
       // Best matches first (whole-word and whole-phrase matches), then the usual order.
-      const hits = await this.search(ctx.schoolId, f.q, new Map(rows.map((r) => [r.id, r.className])));
+      const hits = this.search(details, q, new Map(rows.map((r) => [r.id, r.className])));
       rows = rows.filter((r) => hits.has(r.id)).map((r, i) => ({ r, i })).sort((a, b) => hits.get(b.r.id)! - hits.get(a.r.id)! || a.i - b.i).map((x) => x.r);
     }
     if (f.gradeId) rows = rows.filter((r) => r.enrollment?.gradeId === f.gradeId);
@@ -145,12 +147,23 @@ export class StudentsService {
     return pageOf(rows, f.page, f.pageSize);
   }
 
+  /** What the search looks through, for all students or only these. */
+  private searchDetails(schoolId: string, only?: string[]) {
+    const ids = only && (only.length ? only : ["-"]);
+    return Promise.all([
+      this.db.select().from(students).where(and(eq(students.schoolId, schoolId), ids ? inArray(students.id, ids) : undefined)),
+      this.db.select({ studentId: studentGuardians.studentId, rel: studentGuardians.relationship, g: guardians }).from(studentGuardians)
+        .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
+        .where(and(eq(studentGuardians.schoolId, schoolId), eq(studentGuardians.status, "ACTIVE"), ids ? inArray(studentGuardians.studentId, ids) : undefined)),
+    ]);
+  }
+
   /**
    * Free-text search over everything recorded about a student: names (in any order), admission and form numbers,
    * class, date of birth, address/village, place of birth, previous school, Aadhaar last 4 digits, and every linked
    * guardian's name, phones, occupation and qualification. Every word of the query must match somewhere.
    */
-  async search(schoolId: string, q: string, classOf: Map<string, string>) {
+  search([st, gs]: Awaited<ReturnType<StudentsService["searchDetails"]>>, q: string, classOf: Map<string, string>) {
     const HONORIFIC = /^(dr|mr|mrs|ms|shri|smt|sou|late)\.?$/i;
     // "Class 10", "std 6", "10th class", "6th standard" mean the student's current class, not any "10" on the form.
     const CLASS = /(?:^|\s)(?:class|std|standard|grade)\.?\s*(\d{1,2})(?=\s|$)|(?:^|\s)(\d{1,2})(?:st|nd|rd|th)?\s+(?:class|std|standard)\.?(?=\s|$)/i;
@@ -158,15 +171,8 @@ export class StudentsService {
     const inClass = cm ? new RegExp(`^class\\s*${Number(cm[1] ?? cm[2])}(?!\\d)`, "i") : null;
     if (cm) q = q.slice(0, cm.index) + " " + q.slice(cm.index + cm[0].length);
     const words = q.trim().split(/\s+/).filter((w) => w && !HONORIFIC.test(w)).slice(0, 12);
-    const ids = [...classOf.keys()];
     const out = new Map<string, number>();
-    if (!ids.length || (!words.length && !inClass)) return out;
-    const [st, gs] = await Promise.all([
-      this.db.select().from(students).where(and(eq(students.schoolId, schoolId), inArray(students.id, ids))),
-      this.db.select({ studentId: studentGuardians.studentId, rel: studentGuardians.relationship, g: guardians }).from(studentGuardians)
-        .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
-        .where(and(eq(studentGuardians.schoolId, schoolId), eq(studentGuardians.status, "ACTIVE"), inArray(studentGuardians.studentId, ids))),
-    ]);
+    if (!classOf.size || (!words.length && !inClass)) return out;
     const extra = new Map<string, string[]>();
     for (const { studentId, rel, g } of gs) {
       const a = extra.get(studentId) ?? [];
@@ -178,6 +184,7 @@ export class StudentsService {
     const tests = words.map((w) => ({ w: norm(w), flat: squash(w), word: asWord(w), short: /^\d{1,2}$/.test(w) }));
     const phrase = norm(words.join(" "));
     for (const s of st) {
+      if (!classOf.has(s.id)) continue;
       if (inClass && !inClass.test(classOf.get(s.id) ?? "")) continue;
       const text = [s.fullName, s.admissionNumber, s.formNumber, s.dateOfBirth, dmy(s.dateOfBirth), s.address, s.city, s.placeOfBirth,
         s.previousSchool, s.motherName, s.aadhaarLast4, s.admittedClass, s.bloodGroup, classOf.get(s.id), ...(extra.get(s.id) ?? [])]
@@ -214,11 +221,18 @@ export class StudentsService {
   async profile(ctx: RequestCtx, id: string) {
     const sid = ctx.schoolId;
     await this.scope.assertStudent(ctx, id);
-    const base = await this.row(sid, id);
-    const lk = await this.lookups.load(sid);
-    const active = base.enrollment?.status === "ACTIVE" ? base.enrollment : undefined;
-
-    const [gs, ens, years, inv, pays, published, days, hw, tt] = await Promise.all([
+    // Everything is asked for at the same time; what depends on another answer (class, exams, parents) is found by the database itself.
+    const classNow = this.db.select({ id: enrollments.sectionId }).from(enrollments).where(and(eq(enrollments.schoolId, sid), eq(enrollments.studentId, id), eq(enrollments.status, "ACTIVE")));
+    const publishedExams = this.db.select({ id: exams.id }).from(exams).where(and(eq(exams.schoolId, sid), eq(exams.status, "PUBLISHED")));
+    const parentsOf = this.db.select({ id: studentGuardians.guardianId }).from(studentGuardians).where(and(eq(studentGuardians.schoolId, sid), eq(studentGuardians.studentId, id)));
+    const [base, lk, marks, pics, [rec], gs, ens, years, inv, pays, published, days, hw, tt] = await Promise.all([
+      this.row(sid, id),
+      this.lookups.load(sid),
+      this.db.select().from(examMarks).where(and(eq(examMarks.schoolId, sid), eq(examMarks.studentId, id), inArray(examMarks.examId, publishedExams))),
+      this.db.select({ id: photos.ownerId }).from(photos).where(and(eq(photos.schoolId, sid), eq(photos.ownerType, "GUARDIAN"), inArray(photos.ownerId, parentsOf))),
+      OFFICE_ROLES.includes(ctx.role)
+        ? this.db.select({ sourceRef: students.sourceRef, remarks: students.remarks }).from(students).where(and(eq(students.id, id), eq(students.schoolId, sid)))
+        : [],
       this.db.select({ link: studentGuardians, guardian: guardians }).from(studentGuardians)
         .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
         .where(and(eq(studentGuardians.schoolId, sid), eq(studentGuardians.studentId, id))),
@@ -229,19 +243,13 @@ export class StudentsService {
       this.db.select().from(exams).where(and(eq(exams.schoolId, sid), eq(exams.status, "PUBLISHED"))).orderBy(asc(exams.startDate)),
       this.db.select({ date: attendanceEntries.date, mark: attendanceEntries.mark }).from(attendanceEntries)
         .where(and(eq(attendanceEntries.schoolId, sid), eq(attendanceEntries.studentId, id))).orderBy(desc(attendanceEntries.date)).limit(60),
-      active ? this.db.select().from(homework).where(and(eq(homework.schoolId, sid), eq(homework.sectionId, active.sectionId))).orderBy(desc(homework.assignedOn)) : [],
-      active ? this.db.select().from(timetableSlots).where(and(eq(timetableSlots.schoolId, sid), eq(timetableSlots.sectionId, active.sectionId))) : [],
+      this.db.select().from(homework).where(and(eq(homework.schoolId, sid), inArray(homework.sectionId, classNow))).orderBy(desc(homework.assignedOn)),
+      this.db.select().from(timetableSlots).where(and(eq(timetableSlots.schoolId, sid), inArray(timetableSlots.sectionId, classNow))),
     ]);
-    const marks = published.length
-      ? await this.db.select().from(examMarks).where(and(eq(examMarks.schoolId, sid), eq(examMarks.studentId, id), inArray(examMarks.examId, published.map((e) => e.id))))
-      : [];
+    const active = base.enrollment?.status === "ACTIVE" ? base.enrollment : undefined;
     const hwCounts = await this.homeworkCounts(hw.map((h) => h.id));
     const yearLabel = new Map(years.map((y) => [y.id, y.label]));
-    const guardianPics = gs.length ? new Set((await this.db.select({ id: photos.ownerId }).from(photos)
-      .where(and(eq(photos.schoolId, sid), eq(photos.ownerType, "GUARDIAN"), inArray(photos.ownerId, gs.map((g) => g.guardian.id))))).map((p) => p.id)) : new Set<string>();
-    const [rec] = OFFICE_ROLES.includes(ctx.role)
-      ? await this.db.select({ sourceRef: students.sourceRef, remarks: students.remarks }).from(students).where(eq(students.id, id))
-      : [];
+    const guardianPics = new Set(pics.map((p) => p.id));
 
     const stageBarred = !!active && marksBarred(stageForGradeName(lk.grade.get(active.gradeId)?.name));
     const results = (stageBarred ? [] : published).map((ex) => {
@@ -272,15 +280,17 @@ export class StudentsService {
   async homeworkCounts(ids: string[]) {
     const out = new Map<string, { submitted: number; total: number }>();
     if (!ids.length) return out;
-    const subs = await this.db.select({ id: homeworkSubmissions.homeworkId, n: sql<string>`count(*)` }).from(homeworkSubmissions)
-      .where(inArray(homeworkSubmissions.homeworkId, ids)).groupBy(homeworkSubmissions.homeworkId);
-    const sub = new Map(subs.map((s) => [s.id, Number(s.n)]));
+    const inSections = this.db.select({ id: homework.sectionId }).from(homework).where(inArray(homework.id, ids));
     // Count active enrollments per section with a join (an unqualified column in a correlated subquery
     // resolved to the inner table and counted the whole school).
-    const hw = await this.db.select({ id: homework.id, sectionId: homework.sectionId }).from(homework).where(inArray(homework.id, ids));
-    const secIds = [...new Set(hw.map((h) => h.sectionId))];
-    const sizes = secIds.length ? await this.db.select({ sectionId: enrollments.sectionId, n: sql<string>`count(*)` }).from(enrollments)
-      .where(and(inArray(enrollments.sectionId, secIds), eq(enrollments.status, "ACTIVE"))).groupBy(enrollments.sectionId) : [];
+    const [subs, hw, sizes] = await Promise.all([
+      this.db.select({ id: homeworkSubmissions.homeworkId, n: sql<string>`count(*)` }).from(homeworkSubmissions)
+      .where(inArray(homeworkSubmissions.homeworkId, ids)).groupBy(homeworkSubmissions.homeworkId),
+      this.db.select({ id: homework.id, sectionId: homework.sectionId }).from(homework).where(inArray(homework.id, ids)),
+      this.db.select({ sectionId: enrollments.sectionId, n: sql<string>`count(*)` }).from(enrollments)
+        .where(and(inArray(enrollments.sectionId, inSections), eq(enrollments.status, "ACTIVE"))).groupBy(enrollments.sectionId),
+    ]);
+    const sub = new Map(subs.map((s) => [s.id, Number(s.n)]));
     const size = new Map(sizes.map((s) => [s.sectionId, Number(s.n)]));
     for (const h of hw) out.set(h.id, { submitted: sub.get(h.id) ?? 0, total: size.get(h.sectionId) ?? 0 });
     return out;

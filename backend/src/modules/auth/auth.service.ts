@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { type AppConfig } from "../../config";
 import { AuditService } from "../../common/audit.service";
+import { FreshService } from "../../common/fresh.service";
 import type { RequestCtx, Role } from "../../common/context";
 import { ApiException, badRequest, tooMany, unauthorized } from "../../common/errors";
 import { newId } from "../../common/util";
@@ -91,7 +92,7 @@ export class AuthService {
   private readonly throttle: LoginThrottle;
   private readonly devices: DeviceTrust;
 
-  constructor(@Inject(DB) private readonly db: Db, @Inject(APP_CONFIG) private readonly cfg: AppConfig, private readonly audit: AuditService) {
+  constructor(@Inject(DB) private readonly db: Db, @Inject(APP_CONFIG) private readonly cfg: AppConfig, private readonly audit: AuditService, private readonly fresh: FreshService) {
     this.throttle = new LoginThrottle(db, cfg.loginWindowMinutes * 60_000);
     this.devices = new DeviceTrust(cfg.deviceSecret, cfg.databaseUrl);
   }
@@ -238,8 +239,14 @@ export class AuthService {
     });
   }
 
+  /** The signed-in caller. Remembered for a few seconds; any write (sign-out, password, account changes) forgets it at once. */
   async resolve(token: string, viaCookie: boolean, ip?: string): Promise<RequestCtx | null> {
     if (!token || token.length > 200) return null;
+    const who = await this.fresh.get(`session:${hashToken(token)}`, 20_000, () => this.readSession(token));
+    return who && { ...who, studentIds: [...who.studentIds], ip, viaCookie };
+  }
+
+  private async readSession(token: string): Promise<Omit<RequestCtx, "ip" | "viaCookie"> | null> {
     const [row] = await this.db
       .select({ session: sessions, user: users, membership: schoolMemberships })
       .from(sessions)
@@ -252,9 +259,9 @@ export class AuthService {
     const idleMs = this.cfg.sessionIdleMinutes * 60_000;
     if (row.session.expiresAt.getTime() <= now || now - row.session.lastSeenAt.getTime() > idleMs
       || row.user.status !== "ACTIVE" || row.membership.status !== "ACTIVE") return null;
-    // Touch at most once a minute to keep writes cheap.
+    // Touch at most once a minute to keep writes cheap, without making the caller wait for it.
     if (now - row.session.lastSeenAt.getTime() > 60_000) {
-      await this.db.update(sessions).set({ lastSeenAt: new Date(now) }).where(eq(sessions.id, row.session.id));
+      this.db.update(sessions).set({ lastSeenAt: new Date(now) }).where(eq(sessions.id, row.session.id)).catch(() => { /* the next request tries again */ });
     }
     const role = row.membership.role;
     const studentIds = role === "PARENT" || role === "STUDENT"
@@ -265,7 +272,7 @@ export class AuthService {
     return {
       sessionId: row.session.id, schoolId: row.session.schoolId, userId: row.user.id, name: row.user.fullName,
       email: row.user.email ?? "", phone: row.user.phone ?? undefined, role, title: row.membership.title, staffId: row.membership.staffId ?? undefined,
-      studentIds, ip, viaCookie, mustChangePassword: row.user.mustChangePassword, twoStep: !!row.user.totpEnabledAt,
+      studentIds, mustChangePassword: row.user.mustChangePassword, twoStep: !!row.user.totpEnabledAt,
     };
   }
 

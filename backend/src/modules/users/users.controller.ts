@@ -47,9 +47,11 @@ export class UsersController {
   @RequirePermission("users:read")
   @Get()
   async list(@Ctx() ctx: RequestCtx) {
-    const rows = await this.db.select({ u: users, m: schoolMemberships }).from(schoolMemberships).innerJoin(users, eq(users.id, schoolMemberships.userId))
-      .where(eq(schoolMemberships.schoolId, ctx.schoolId)).orderBy(asc(schoolMemberships.role), asc(users.fullName));
-    const links = await this.db.select().from(userStudentLinks).where(eq(userStudentLinks.schoolId, ctx.schoolId));
+    const [rows, links] = await Promise.all([
+      this.db.select({ u: users, m: schoolMemberships }).from(schoolMemberships).innerJoin(users, eq(users.id, schoolMemberships.userId))
+      .where(eq(schoolMemberships.schoolId, ctx.schoolId)).orderBy(asc(schoolMemberships.role), asc(users.fullName)),
+      this.db.select().from(userStudentLinks).where(eq(userStudentLinks.schoolId, ctx.schoolId)),
+    ]);
     return rows.map(({ u, m }) => ({
       id: u.id, email: u.email ?? "", phone: u.phone ?? undefined, fullName: u.fullName, role: m.role, title: m.title, staffId: m.staffId ?? undefined,
       twoStep: !!u.totpEnabledAt, mustChangePassword: u.mustChangePassword,

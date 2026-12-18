@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Role, SessionUser } from "./types";
 import { api, USE_MOCK } from "./api";
+import { forgetAll } from "./api/remember";
 
 /**
  * Session handling. In mock mode the session is kept in localStorage.
@@ -25,14 +26,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    try { const raw = localStorage.getItem(KEY); if (raw) setUser(JSON.parse(raw)); } catch { /* ignore */ }
+    let known = false;
+    try { const raw = localStorage.getItem(KEY); if (raw) { setUser(JSON.parse(raw)); known = true; } } catch { /* ignore */ }
     if (USE_MOCK) { setReady(true); return; }
-    // With the real backend the cookie is the source of truth: confirm the stored user is still signed in.
-    api.auth.me().then((u) => persist(u)).catch(() => persist(null)).finally(() => setReady(true));
+    // Someone who was signed in here sees the page straight away. The cookie stays the source of truth: the server checks it on
+    // every request, and this confirms the stored user and sends them to the sign-in page if the session has ended.
+    if (known) setReady(true);
+    api.auth.me().then((u) => persist(u)).catch(() => { if (!known) persist(null); }).finally(() => setReady(true));
   }, []);
 
   const persist = (u: SessionUser | null) => {
-    setUser(u);
+    // Keep the same object when nothing changed, so the page is not drawn again.
+    setUser((old) => (JSON.stringify(old) === JSON.stringify(u) ? old : u));
     try { u ? localStorage.setItem(KEY, JSON.stringify(u)) : localStorage.removeItem(KEY); } catch { /* ignore */ }
   };
   const signIn = useCallback(async (email: string, password: string, role?: Role, otp?: string) => {
@@ -46,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     persist(u);
   }, []);
   const signOut = useCallback(() => {
+    forgetAll();
     api.auth.signOut().catch(() => { /* already signed out */ });
     persist(null);
   }, []);

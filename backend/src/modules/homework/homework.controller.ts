@@ -48,10 +48,12 @@ export class HomeworkController {
     const allowed = await this.scope.sectionIds(ctx);
     if (q.sectionId && allowed && !allowed.includes(q.sectionId)) throw forbidden("This section is not yours");
     const secs = q.sectionId ? [q.sectionId] : allowed;
-    const lk = await this.lookups.load(ctx.schoolId);
-    const rows = await this.db.select().from(homework)
-      .where(and(eq(homework.schoolId, ctx.schoolId), secs ? inArray(homework.sectionId, secs.length ? secs : ["-"]) : undefined))
-      .orderBy(desc(homework.assignedOn), desc(homework.createdAt));
+    const [lk, rows] = await Promise.all([
+      this.lookups.load(ctx.schoolId),
+      this.db.select().from(homework)
+        .where(and(eq(homework.schoolId, ctx.schoolId), secs ? inArray(homework.sectionId, secs.length ? secs : ["-"]) : undefined))
+        .orderBy(desc(homework.assignedOn), desc(homework.createdAt)),
+    ]);
     const counts = await this.students.homeworkCounts(rows.map((r) => r.id));
     return rows.map((h) => ({ ...homeworkOut(h, counts.get(h.id)), subject: lk.subject.get(h.subjectId)?.name ?? "", section: lk.label(h.sectionId), teacher: lk.staffName.get(h.assignedBy) ?? "" }));
   }

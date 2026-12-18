@@ -9,6 +9,7 @@
  * here from several calls. See INTEGRATION.md.
  */
 import type { Api } from "./mock";
+import { remembered, sessionEnded, writing } from "./remember";
 
 const BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "") + "/api/v1";
 
@@ -19,16 +20,21 @@ export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) { super(message); }
 }
 
-async function request<T>(method: string, path: string, opts: { query?: object; body?: unknown } = {}): Promise<T> {
+function request<T>(method: string, path: string, opts: { query?: object; body?: unknown } = {}): Promise<T> {
   const url = new URL(BASE + path, typeof window === "undefined" ? "http://localhost" : window.location.origin);
   for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined && v !== "" && v !== null) url.searchParams.set(k, String(v));
+  const send = () => exchange<T>(method, path, url, opts.body);
+  return method === "GET" ? remembered(url.href, send) : writing(send);
+}
+
+async function exchange<T>(method: string, path: string, url: URL, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
     credentials: "include", // backend issues an httpOnly SameSite=Strict session cookie
-    headers: opts.body ? { "Content-Type": "application/json" } : undefined,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401 && typeof window !== "undefined" && path !== "/auth/session") window.location.href = "/login?expired=1";
+  if (res.status === 401 && path !== "/auth/session") sessionEnded();
   const data = res.status === 204 ? undefined : await res.json().catch(() => undefined);
   if (!res.ok) throw new ApiError(res.status, (data as { message?: string })?.message ?? res.statusText, data);
   return data as T;
@@ -47,7 +53,9 @@ export const httpApi: Api = {
     // 401 here means "signed out", so call fetch directly instead of request() (which redirects to /login).
     me: async () => {
       const res = await fetch(BASE + "/auth/me", { credentials: "include" });
-      return res.ok ? res.json() : null;
+      if (res.ok) return res.json();
+      if (res.status === 401 || res.status === 403) return null;
+      throw new ApiError(res.status, res.statusText); // the server is restarting: that is not "signed out"
     },
     signOut: () => del("/auth/session"),                                                                // ✔
   },

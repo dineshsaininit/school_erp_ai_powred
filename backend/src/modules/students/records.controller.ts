@@ -65,8 +65,8 @@ export class RecordsController {
   @RequirePermission("aadhaar:read")
   @Get("documents")
   async documents(@Ctx() ctx: RequestCtx, @Param("id") id: string) {
-    const s = await this.student(ctx, id);
-    const [[cls], docs, parents, pics] = await Promise.all([
+    const [s, [cls], docs, parents, pics] = await Promise.all([
+      this.student(ctx, id),
       this.db.select({ name: grades.name }).from(enrollments).innerJoin(grades, eq(grades.id, enrollments.gradeId)).where(and(eq(enrollments.studentId, id), eq(enrollments.status, "ACTIVE"))),
       this.db.select({
         id: studentDocuments.id, kind: studentDocuments.kind, label: studentDocuments.label, originalSeen: studentDocuments.originalSeen, fileName: studentDocuments.fileName,

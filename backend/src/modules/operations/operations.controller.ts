@@ -85,18 +85,20 @@ export class OperationsController {
   @Get("library/issues")
   async issues(@Ctx() ctx: RequestCtx) {
     const only = this.scope.studentIds(ctx);
-    const lk = await this.lookups.load(ctx.schoolId);
-    const rows = await this.db.select({ i: bookIssues, book: books.title, student: students.fullName, sectionId: enrollments.sectionId }).from(bookIssues)
+    const [lk, rows, ln] = await Promise.all([
+      this.lookups.load(ctx.schoolId),
+      this.db.select({ i: bookIssues, book: books.title, student: students.fullName, sectionId: enrollments.sectionId }).from(bookIssues)
       .innerJoin(books, eq(books.id, bookIssues.bookId)).innerJoin(students, eq(students.id, bookIssues.studentId))
       .leftJoin(enrollments, and(eq(enrollments.studentId, bookIssues.studentId), eq(enrollments.status, "ACTIVE")))
       .where(and(eq(bookIssues.schoolId, ctx.schoolId), only ? inArray(bookIssues.studentId, only.length ? only : ["-"]) : undefined))
-      .orderBy(desc(bookIssues.issuedOn));
-    // Loans of physical copies (issued from the Library page) plus any older register entries.
-    const ln = await this.db.select({ l: loans, book: books.title, bookId: books.id, acc: bookCopies.accessionNo, student: students.fullName, sectionId: enrollments.sectionId }).from(loans)
+      .orderBy(desc(bookIssues.issuedOn)),
+      // Loans of physical copies (issued from the Library page) plus any older register entries.
+      this.db.select({ l: loans, book: books.title, bookId: books.id, acc: bookCopies.accessionNo, student: students.fullName, sectionId: enrollments.sectionId }).from(loans)
       .innerJoin(bookCopies, eq(bookCopies.id, loans.copyId)).innerJoin(books, eq(books.id, bookCopies.bookId)).innerJoin(students, eq(students.id, loans.studentId))
       .leftJoin(enrollments, and(eq(enrollments.studentId, loans.studentId), eq(enrollments.status, "ACTIVE")))
       .where(and(eq(loans.schoolId, ctx.schoolId), only ? inArray(loans.studentId, only.length ? only : ["-"]) : undefined))
-      .orderBy(desc(loans.issuedOn));
+      .orderBy(desc(loans.issuedOn)),
+    ]);
     return [
       ...ln.map(({ l, book, bookId, acc, student, sectionId }) => ({
         id: l.id, bookId, studentId: l.studentId, issuedOn: l.issuedOn, dueOn: l.dueOn, ...(l.returnedOn ? { returnedOn: l.returnedOn } : {}),

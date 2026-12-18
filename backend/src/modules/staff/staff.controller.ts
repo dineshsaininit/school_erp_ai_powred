@@ -127,14 +127,14 @@ export class StaffController {
   @Get("staff/:id")
   async get(@Ctx() ctx: RequestCtx, @Param("id") id: string) {
     if (!MGMT.has(ctx.role) && id !== ctx.staffId) throw forbidden("You can only open your own staff profile");
-    const [row] = await this.rows(ctx, id);
-    if (!row) throw notFound("Staff");
-    const lk = await this.lookups.load(ctx.schoolId);
-    const [as, tt, lv] = await Promise.all([
+    const [[row], lk, as, tt, lv] = await Promise.all([
+      this.rows(ctx, id),
+      this.lookups.load(ctx.schoolId),
       this.db.select().from(teachingAssignments).where(and(eq(teachingAssignments.schoolId, ctx.schoolId), eq(teachingAssignments.staffId, id))),
       this.db.select().from(timetableSlots).where(and(eq(timetableSlots.schoolId, ctx.schoolId), eq(timetableSlots.staffId, id))),
       this.db.select().from(leaveRequests).where(and(eq(leaveRequests.schoolId, ctx.schoolId), eq(leaveRequests.staffId, id))).orderBy(desc(leaveRequests.fromDate)),
     ]);
+    if (!row) throw notFound("Staff");
     return {
       ...row,
       assignments: as.map((a) => ({ ...compact(clean(a)), section: lk.label(a.sectionId), subject: a.subjectId ? lk.subject.get(a.subjectId)?.name : undefined })),

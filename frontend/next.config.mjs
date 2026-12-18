@@ -1,7 +1,13 @@
 /** @type {import('next').NextConfig} */
 const API_PROXY_TARGET = (process.env.API_PROXY_TARGET || "").replace(/\/$/, "");
 
+// This folder is the whole web app. Without this, a stray package-lock.json higher up (for example in the user's home folder)
+// makes Next.js treat that folder as the project and watch everything in it.
+const root = import.meta.dirname;
+
 const nextConfig = {
+  turbopack: { root },
+  outputFileTracingRoot: root,
   reactStrictMode: true,
   // Render's free API sleeps when idle and needs ~30-60 s to wake; don't cut proxied requests off at the 30 s default.
   experimental: { proxyTimeout: 120_000 },

@@ -4,6 +4,7 @@ import { DB, type Db } from "../database/db";
 import { enrollments, teachingAssignments } from "../database/schema";
 import type { RequestCtx } from "./context";
 import { forbidden } from "./errors";
+import { FreshService } from "./fresh.service";
 
 /**
  * Record-level access (which students/sections a caller may touch).
@@ -16,12 +17,17 @@ import { forbidden } from "./errors";
  */
 @Injectable()
 export class ScopeService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly fresh: FreshService) {}
 
   isFamily(ctx: RequestCtx) { return ctx.role === "PARENT" || ctx.role === "STUDENT"; }
 
   /** Sections the caller is limited to, or null for the whole school. */
   async sectionIds(ctx: RequestCtx): Promise<string[] | null> {
+    if (ctx.role !== "TEACHER" && !this.isFamily(ctx)) return null;
+    return this.fresh.get(`sections:${ctx.schoolId}:${ctx.role}:${ctx.staffId ?? ""}:${ctx.studentIds.join()}`, 20_000, () => this.readSectionIds(ctx));
+  }
+
+  private async readSectionIds(ctx: RequestCtx): Promise<string[] | null> {
     if (ctx.role === "TEACHER") {
       if (!ctx.staffId) return [];
       const rows = await this.db.selectDistinct({ id: teachingAssignments.sectionId }).from(teachingAssignments)

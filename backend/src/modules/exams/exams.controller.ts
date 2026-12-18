@@ -106,12 +106,13 @@ export class ExamsController {
     if (this.scope.isFamily(ctx)) throw forbidden();
     await this.scope.assertSection(ctx, q.sectionId);
     await this.assertMarksStage(ctx.schoolId, q.sectionId);
-    const roster = await this.db.select({ studentId: enrollments.studentId, rollNumber: enrollments.rollNumber, fullName: students.fullName })
+    const inSection = this.db.select({ id: enrollments.studentId }).from(enrollments).where(and(eq(enrollments.schoolId, ctx.schoolId), eq(enrollments.sectionId, q.sectionId), eq(enrollments.status, "ACTIVE")));
+    const [roster, marks] = await Promise.all([
+      this.db.select({ studentId: enrollments.studentId, rollNumber: enrollments.rollNumber, fullName: students.fullName })
       .from(enrollments).innerJoin(students, eq(students.id, enrollments.studentId))
-      .where(and(eq(enrollments.schoolId, ctx.schoolId), eq(enrollments.sectionId, q.sectionId), eq(enrollments.status, "ACTIVE"))).orderBy(asc(enrollments.rollNumber));
-    const marks = roster.length
-      ? await this.db.select().from(examMarks).where(and(eq(examMarks.examId, id), eq(examMarks.subjectId, q.subjectId), inArray(examMarks.studentId, roster.map((r) => r.studentId))))
-      : [];
+      .where(and(eq(enrollments.schoolId, ctx.schoolId), eq(enrollments.sectionId, q.sectionId), eq(enrollments.status, "ACTIVE"))).orderBy(asc(enrollments.rollNumber)),
+      this.db.select().from(examMarks).where(and(eq(examMarks.examId, id), eq(examMarks.subjectId, q.subjectId), inArray(examMarks.studentId, inSection))),
+    ]);
     const by = new Map(marks.map((m) => [m.studentId, m.obtained]));
     return { exam: examOut(ex), max: ex.maxMarks, rows: roster.map((r) => ({ ...r, obtained: by.get(r.studentId) ?? null })) };
   }
@@ -157,14 +158,15 @@ export class ExamsController {
     if (this.scope.isFamily(ctx)) throw forbidden("Use the student profile to view published results");
     await this.scope.assertSection(ctx, q.sectionId);
     await this.assertMarksStage(ctx.schoolId, q.sectionId);
-    const [lk, subs, ens] = await Promise.all([
+    const inSection = this.db.select({ id: enrollments.studentId }).from(enrollments).where(and(eq(enrollments.schoolId, ctx.schoolId), eq(enrollments.sectionId, q.sectionId), eq(enrollments.status, "ACTIVE")));
+    const [lk, subs, marks, ens] = await Promise.all([
       this.lookups.load(ctx.schoolId),
       this.subjectIds(id),
+      this.db.select().from(examMarks).where(and(eq(examMarks.examId, id), inArray(examMarks.studentId, inSection))),
       this.db.select({ studentId: enrollments.studentId, rollNumber: enrollments.rollNumber, fullName: students.fullName }).from(enrollments)
         .innerJoin(students, eq(students.id, enrollments.studentId))
         .where(and(eq(enrollments.schoolId, ctx.schoolId), eq(enrollments.sectionId, q.sectionId), eq(enrollments.status, "ACTIVE"))),
     ]);
-    const marks = ens.length ? await this.db.select().from(examMarks).where(and(eq(examMarks.examId, id), inArray(examMarks.studentId, ens.map((e) => e.studentId)))) : [];
     const rows = ens.map((e) => {
       const ms = marks.filter((m) => m.studentId === e.studentId);
       const total = ms.reduce((a, m) => a + (m.obtained ?? 0), 0), max = ms.reduce((a, m) => a + m.max, 0);

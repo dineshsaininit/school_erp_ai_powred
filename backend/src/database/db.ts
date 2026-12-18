@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
@@ -41,7 +42,13 @@ export async function openDatabase(url: string): Promise<DbHandle> {
   const { Pool } = await import("pg");
   const { drizzle } = await import("drizzle-orm/node-postgres");
   const { migrate } = await import("drizzle-orm/node-postgres/migrator");
-  const pool = new Pool({ connectionString: url.replace(/([?&])channel_binding=[^&]*&?/, "$1").replace(/[?&]$/, ""), max: 10 });
+  const pool = new Pool({ connectionString: url.replace(/([?&])channel_binding=[^&]*&?/, "$1").replace(/[?&]$/, ""), max: 20,
+    // Opening a connection to a hosted database takes about a second, so keep them between page views. Neon goes to sleep
+    // (and drops its connections) after 5 idle minutes; closing ours at 4 avoids using one it has already dropped.
+    keepAlive: true, idleTimeoutMillis: 4 * 60_000,
+  });
+  // Without this listener a connection dropped by the database while idle would stop the whole API. The pool replaces it by itself.
+  pool.on("error", (err) => new Logger("Database").warn(`Idle connection lost: ${err.message}`));
   const db = drizzle(pool, { schema });
   return {
     db: db as unknown as Db,

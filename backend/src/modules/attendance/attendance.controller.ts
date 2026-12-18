@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from "@nestjs/common";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AuditService } from "../../common/audit.service";
 import { Ctx, type RequestCtx, RequirePermission } from "../../common/context";
@@ -37,12 +37,13 @@ export class AttendanceController {
     const lk = await this.lookups.load(ctx.schoolId);
     if (!lk.section.has(sectionId)) throw notFound("Section");
     await this.scope.assertSection(ctx, sectionId);
-    const [roster, saved] = await Promise.all([
+    const inSection = this.db.select({ id: enrollments.studentId }).from(enrollments).where(and(eq(enrollments.sectionId, sectionId), eq(enrollments.status, "ACTIVE")));
+    const [roster, rates, saved] = await Promise.all([
       this.activeRoster(sectionId),
+      this.students.attendanceCounts(ctx.schoolId, inSection),
       this.db.select({ studentId: attendanceEntries.studentId, mark: attendanceEntries.mark }).from(attendanceEntries)
         .where(and(eq(attendanceEntries.schoolId, ctx.schoolId), eq(attendanceEntries.sectionId, sectionId), eq(attendanceEntries.date, q.date))),
     ]);
-    const rates = await this.students.attendanceCounts(ctx.schoolId, roster.map((r) => r.studentId));
     const markOf = new Map(saved.map((s) => [s.studentId, s.mark]));
     return {
       rows: roster.map((r) => ({ ...r, mark: markOf.get(r.studentId) === "H" ? "P" : markOf.get(r.studentId) ?? "P", rate: rates.get(r.studentId) ?? 100, marked: rates.has(r.studentId) })),
@@ -84,12 +85,12 @@ export class AttendanceController {
   @Get("overview")
   async overview(@Ctx() ctx: RequestCtx) {
     const sid = ctx.schoolId;
-    const [daily, lk, rows] = await Promise.all([dailySeries(this.db, sid), this.lookups.load(sid), this.students.rows(sid)]);
-    const lastDate = daily.at(-1)?.date;
-    const presentOnLast = lastDate
-      ? await this.db.select({ sectionId: attendanceEntries.sectionId, n: sql<string>`count(*) filter (where ${attendanceEntries.mark} in ('P','L','H'))` })
-        .from(attendanceEntries).where(and(eq(attendanceEntries.schoolId, sid), eq(attendanceEntries.date, lastDate))).groupBy(attendanceEntries.sectionId)
-      : [];
+    const lastMarked = this.db.select({ d: sql`max(${attendanceEntries.date})` }).from(attendanceEntries).where(eq(attendanceEntries.schoolId, sid));
+    const [daily, lk, rows, presentOnLast] = await Promise.all([
+      dailySeries(this.db, sid), this.lookups.load(sid), this.students.rows(sid),
+      this.db.select({ sectionId: attendanceEntries.sectionId, n: sql<string>`count(*) filter (where ${attendanceEntries.mark} in ('P','L','H'))` })
+        .from(attendanceEntries).where(and(eq(attendanceEntries.schoolId, sid), inArray(attendanceEntries.date, lastMarked))).groupBy(attendanceEntries.sectionId),
+    ]);
     const todayBy = new Map(presentOnLast.map((r) => [r.sectionId, Number(r.n)]));
 
     const active = rows.filter((r) => r.status === "ACTIVE" && r.enrollment?.status === "ACTIVE");

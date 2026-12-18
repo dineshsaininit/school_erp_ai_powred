@@ -136,18 +136,16 @@ export class FeesController {
   async invoices(@Ctx() ctx: RequestCtx, @Query(new ZodPipe(InvoiceQuery)) p: z.infer<typeof InvoiceQuery>) {
     const only = this.scope.studentIds(ctx);
     const ids = only ?? (p.studentId ? [p.studentId] : undefined);
-    const [inv, info] = await Promise.all([
+    const [inv, info, gs] = await Promise.all([
       this.db.select().from(feeInvoices).where(and(eq(feeInvoices.schoolId, ctx.schoolId), ids ? inArray(feeInvoices.studentId, ids.length ? ids : ["-"]) : undefined)),
       this.studentInfo(ctx.schoolId, ids),
+      // The office sends WhatsApp reminders from this list, so it needs the parent's mobile number.
+      can(ctx.role, "fees:collect") ? this.db.select({ s: studentGuardians.studentId, phone: guardians.phone, primary: studentGuardians.isPrimary }).from(studentGuardians).innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
+        .where(and(eq(studentGuardians.schoolId, ctx.schoolId), eq(studentGuardians.status, "ACTIVE"), ids ? inArray(studentGuardians.studentId, ids.length ? ids : ["-"]) : undefined)) : [],
     ]);
     const today = todayIn();
-    // The office sends WhatsApp reminders from this list, so it needs the parent's mobile number.
     const phones = new Map<string, string>();
-    if (can(ctx.role, "fees:collect")) {
-      const gs = await this.db.select({ s: studentGuardians.studentId, phone: guardians.phone, primary: studentGuardians.isPrimary }).from(studentGuardians).innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
-        .where(and(eq(studentGuardians.schoolId, ctx.schoolId), eq(studentGuardians.status, "ACTIVE"), ids ? inArray(studentGuardians.studentId, ids.length ? ids : ["-"]) : undefined));
-      for (const g of gs) if (g.phone && (g.primary || !phones.has(g.s))) phones.set(g.s, g.phone);
-    }
+    for (const g of gs) if (g.phone && (g.primary || !phones.has(g.s))) phones.set(g.s, g.phone);
     let rows = inv.filter((i) => !p.gradeId || info.get(i.studentId)?.gradeId === p.gradeId).map((i) => {
       const s = info.get(i.studentId);
       return { ...invoiceOut(i, today), ...(phones.has(i.studentId) ? { guardianPhone: phones.get(i.studentId) } : {}), studentName: s?.studentName ?? "", admissionNumber: s?.admissionNumber ?? "", className: s?.className ?? "—", balance: i.amount - i.concession - i.paid };

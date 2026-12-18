@@ -1,7 +1,11 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { onChanged, reading } from "./api/remember";
 
-/** Minimal data-fetching hook: loading / error / data / reload. */
+/**
+ * Data-fetching hook: loading / error / data / reload. Pages seen recently appear at once and are checked again in the
+ * background (see api/remember.ts); reload() always asks the server.
+ */
 export function useApi<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<Error>();
@@ -10,12 +14,16 @@ export function useApi<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   fnRef.current = fn;
   const reqId = useRef(0);
 
-  const load = useCallback(async () => {
+  const urls = useRef<Set<string>>(new Set());
+
+  const run = useCallback(async (how: "open" | "reload" | "quiet") => {
     const id = ++reqId.current;
-    setLoading(true);
+    if (how !== "quiet") setLoading(true);
     setError(undefined);
     try {
-      const v = await fnRef.current();
+      const r = reading(() => fnRef.current(), how === "reload");
+      urls.current = r.urls;
+      const v = await r.result;
       if (id === reqId.current) setData(v);
     } catch (e) {
       if (id === reqId.current) setError(e as Error);
@@ -24,9 +32,11 @@ export function useApi<T>(fn: () => Promise<T>, deps: unknown[] = []) {
     }
   }, []);
 
+  const reload = useCallback(() => run("reload"), [run]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, deps);
-  return { data, error, loading, reload: load, setData };
+  useEffect(() => { run("open"); return () => { reqId.current++; }; }, deps);
+  useEffect(() => onChanged((url) => { if (urls.current.has(url)) run("quiet"); }), [run]);
+  return { data, error, loading, reload, setData };
 }
 
 export function useDebounced<T>(value: T, ms = 250) {
@@ -42,7 +52,7 @@ export function useAcademicYear() {
   useEffect(() => {
     let alive = true;
     if (!yearCache) {
-      yearCache = import("./api").then(({ api }) => api.academics.structure())
+      yearCache = import("./api").then(({ api }) => reading(() => api.academics.structure()).result)
         .then((s) => (s.years.find((y) => y.isCurrent) ?? s.years.find((y) => y.status === "ACTIVE"))?.label ?? "")
         .catch(() => { yearCache = null; return ""; });
     }

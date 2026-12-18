@@ -86,18 +86,24 @@ export class AiOfficeController {
   @Get("fees/risk")
   async feeRisk(@Ctx() ctx: RequestCtx) {
     const today = todayIn();
-    const invoices = await this.db.select().from(feeInvoices).where(eq(feeInvoices.schoolId, ctx.schoolId));
+    const school = ctx.schoolId;
+    const [invoices, pays, names, en, lk] = await Promise.all([
+      this.db.select().from(feeInvoices).where(eq(feeInvoices.schoolId, school)),
+      this.db.select({ invoiceId: payments.invoiceId, date: payments.date }).from(payments).where(eq(payments.schoolId, school)),
+      this.db.select({ id: students.id, name: students.fullName }).from(students).where(eq(students.schoolId, school)),
+      this.db.select({ s: enrollments.studentId, sec: enrollments.sectionId }).from(enrollments).where(and(eq(enrollments.schoolId, school), eq(enrollments.status, "ACTIVE"))),
+      this.lookups.load(school),
+    ]);
     const open = invoices.filter((i) => i.status !== "PAID" && i.amount - i.concession - i.paid > 0);
     const ids = [...new Set(open.map((i) => i.studentId))];
     if (!ids.length) return { generatedOn: today, method: METHOD, families: [] };
-    const pays = await this.db.select({ invoiceId: payments.invoiceId, date: payments.date }).from(payments).where(and(eq(payments.schoolId, ctx.schoolId), inArray(payments.studentId, ids)));
     const lastPay = new Map<string, string>();
     for (const p of pays) if (!lastPay.has(p.invoiceId) || p.date > lastPay.get(p.invoiceId)!) lastPay.set(p.invoiceId, p.date);
-    const names = await this.db.select({ id: students.id, name: students.fullName }).from(students).where(inArray(students.id, ids));
-    const en = await this.db.select({ s: enrollments.studentId, sec: enrollments.sectionId }).from(enrollments).where(and(inArray(enrollments.studentId, ids), eq(enrollments.status, "ACTIVE")));
-    const lk = await this.lookups.load(ctx.schoolId);
+    const nameOf = new Map(names.map((n) => [n.id, n.name])), sectionOf = new Map(en.map((e) => [e.s, e.sec]));
+    const invoicesOf = new Map<string, typeof invoices>();
+    for (const i of invoices) { const a = invoicesOf.get(i.studentId); if (a) a.push(i); else invoicesOf.set(i.studentId, [i]); }
     const families = ids.map((sid) => {
-      const mine = invoices.filter((i) => i.studentId === sid);
+      const mine = invoicesOf.get(sid)!;
       const o = mine.filter((i) => i.status !== "PAID" && i.amount - i.concession - i.paid > 0);
       const overdue = o.filter((i) => i.dueDate < today);
       const settled = mine.filter((i) => i.status === "PAID" && lastPay.has(i.id));
@@ -107,7 +113,7 @@ export class AiOfficeController {
         oldestOverdueDays: overdue.length ? Math.max(...overdue.map((i) => daysBetween(i.dueDate, today))) : 0, latePaidCount: late, paidOnTimeCount: settled.length - late,
       });
       return {
-        studentId: sid, name: names.find((n) => n.id === sid)?.name ?? "", section: lk.label(en.find((e) => e.s === sid)?.sec),
+        studentId: sid, name: nameOf.get(sid) ?? "", section: lk.label(sectionOf.get(sid)),
         outstanding: o.reduce((a, i) => a + i.amount - i.concession - i.paid, 0), openInvoices: o.length,
         nextDue: o.map((i) => i.dueDate).sort()[0], ...risk,
       };

@@ -1,14 +1,20 @@
 /** Client for the school-office endpoints added from the client's guidelines (Dec 2026). Backend only, like ./srs. */
 import { USE_MOCK } from "./api";
+import { remembered, sessionEnded, writing } from "./api/remember";
 import type { FeeInvoice } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "") + "/api/v1";
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (USE_MOCK) throw new Error("This needs the live system; it is not part of the demo.");
+  const send = () => exchange<T>(method, path, body);
+  return method === "GET" ? remembered(BASE + path, send) : writing(send);
+}
+async function exchange<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(BASE + path, { method, credentials: "include", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+  if (res.status === 401) sessionEnded();
   const data = await res.json().catch(() => undefined);
-  if (!res.ok) throw new Error((data as { message?: string })?.message ?? res.statusText);
+  if (!res.ok) throw Object.assign(new Error((data as { message?: string })?.message ?? res.statusText), { status: res.status });
   return data as T;
 }
 const e = encodeURIComponent;
