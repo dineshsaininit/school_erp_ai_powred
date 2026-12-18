@@ -46,8 +46,8 @@ describe("SRS v2.1: stage gate and screening", () => {
     const admin = await as("admin@aasiom.in");
     const exam = { name: "Unit test", term: "T1", startDate: "2026-12-01", endDate: "2026-12-05", maxMarks: 25, subjectIds: ["sub-MAT"], gradeIds: ["g-3"] };
     expect((await admin.post("/exams", exam)).status).toBe(400);
-    expect((await admin.get("/exams/ex-3/marks?sectionId=sec-3-A&subjectId=sub-MAT")).status).toBe(409);
-    expect((await admin.get("/exams/ex-3/results?sectionId=sec-3-A")).status).toBe(409);
+    expect((await admin.get("/exams/ex-3/marks?sectionId=sec-3-A&subjectId=sub-MAT")).status).toBe(400);
+    expect((await admin.get("/exams/ex-3/results?sectionId=sec-3-A")).status).toBe(400);
     expect((await admin.post("/exams", { ...exam, gradeIds: ["g-12"] })).status).toBe(201);
   });
   it("splits exams:write: teachers cannot create terms or publish", async () => {

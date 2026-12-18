@@ -51,7 +51,8 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     host: env.HOST || "127.0.0.1",
     nodeEnv,
     databaseUrl: env.DATABASE_URL || "pglite:./.data/pglite",
-    corsOrigins: (env.CORS_ORIGINS ?? "http://localhost:3000").split(",").map((s) => s.trim()).filter(Boolean),
+    // Render sets RENDER_EXTERNAL_URL to the service's own address, so a new deployment works without typing it in.
+    corsOrigins: (env.CORS_ORIGINS ?? env.RENDER_EXTERNAL_URL ?? "http://localhost:3000").split(",").map((s) => s.trim()).filter(Boolean),
     sessionIdleMinutes: num(env.SESSION_IDLE_MINUTES, 30),
     sessionAbsoluteHours: num(env.SESSION_ABSOLUTE_HOURS, 12),
     cookieSecure: env.COOKIE_SECURE ? env.COOKIE_SECURE === "true" : nodeEnv === "production",

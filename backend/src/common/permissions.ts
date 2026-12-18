@@ -49,7 +49,7 @@ export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
   PRINCIPAL: new Set<Permission>([
     ...COMMON, "students:read", "guardians:read", "staff:read", "staff:salary", "expenses:read", "masters:read", "organization:read", "teaching:read",
     "leaves:read", "attendance:read", "attendance:write", "attendance:overview", "fees:read", "fees:summary",
-    "exams:read", "exams:manage", "results:publish", "hpc:read", "hpc:moderate", "hpc:publish", "documents:read", "documents:verify", "documents:issue", "settings:read", "timetable:read", "timetable:write", "homework:read", "homework:write",
+    "exams:read", "exams:manage", "marks:write", "results:publish", "hpc:read", "hpc:moderate", "hpc:publish", "documents:read", "documents:verify", "documents:issue", "settings:read", "timetable:read", "timetable:write", "homework:read", "homework:write",
     "notices:write", "approvals:read", "approvals:decide", "admissions:read", "admissions:write", "calendar:write",
     "library:read", "transport:read", "dashboard:read", "audit:read", "users:read",
     "ai:read", "ai:draft", "ai:teach", "ai:office", "ai:fees", "ai:reports", "ai:approve", "ai:library",

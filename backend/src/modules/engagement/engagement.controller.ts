@@ -8,7 +8,7 @@ import { z } from "zod";
 import { AuditService } from "../../common/audit.service";
 import { Ctx, type RequestCtx, RequirePermission } from "../../common/context";
 import { badRequest, conflict, notFound, ZodPipe } from "../../common/errors";
-import { screeningAllowed } from "../../common/stages";
+import { screeningAllowed, stageForGradeName, stageLabel } from "../../common/stages";
 import { newId, todayIn } from "../../common/util";
 import { compact, zDate, zName } from "../../common/validation";
 import { DB, type Db } from "../../database/db";
@@ -40,7 +40,9 @@ const approvalOut = (a: typeof approvals.$inferSelect) => compact({
   id: a.id, type: a.type, title: a.title, requestedBy: a.requestedBy, requestedAt: a.requestedAt.toISOString(), details: a.details,
   amount: a.amount, status: a.status, priority: a.priority,
 });
-const admissionOut = ({ schoolId: _s, score: _score, ...a }: typeof admissions.$inferSelect) => compact(a);
+/** A stored score only leaves the API for a stage the school has opted in to screening. */
+const admissionOut = ({ schoolId: _s, score, ...a }: typeof admissions.$inferSelect) =>
+  compact({ ...a, score: screeningAllowed(stageForGradeName(a.gradeApplied)) ? score : null });
 
 @Controller()
 export class EngagementController {
@@ -119,8 +121,13 @@ export class EngagementController {
   @RequirePermission("admissions:write")
   @Post("admissions")
   async createAdmission(@Ctx() ctx: RequestCtx, @Body(new ZodPipe(AdmissionCreate)) b: z.infer<typeof AdmissionCreate>) {
-    if (b.score !== undefined && !screeningAllowed(b.gradeApplied)) throw badRequest("Scored interaction/screening is not permitted for this class (RTE Act s.13).");
     return this.db.transaction(async (tx) => {
+      // SRS ADM-01 / REG-03: RTE s.13 prohibits screening for admission. A score may only be
+      // recorded for a stage the school has explicitly opted in (SCREENING_ALLOWED_STAGES).
+      const stage = stageForGradeName(b.gradeApplied);
+      if (b.score !== undefined && !screeningAllowed(stage)) {
+        throw badRequest(`Screening scores are not recorded for ${stageLabel(stage)} Stage admissions. Remove the score, or have the school record an approved basis for screening this class first.`);
+      }
       const [a] = await tx.insert(admissions).values({ id: newId("adm"), schoolId: ctx.schoolId, ...b, stage: "INQUIRY", createdAt: todayIn() }).returning();
       await this.audit.record(tx, ctx, "CREATE", "admission", a.id, `New admission inquiry ${a.id} for ${a.gradeApplied}`);
       return admissionOut(a);

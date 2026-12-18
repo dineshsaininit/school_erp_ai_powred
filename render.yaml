@@ -1,10 +1,10 @@
 # Render Blueprint - Aasiom School OS as ONE web service (Next.js frontend + NestJS API in the same container).
 # The browser only talks to this service; Next.js forwards /api/v1 to the API on 127.0.0.1:4000 inside the container.
 # Database: Neon PostgreSQL (external). Paste its connection string as DATABASE_URL in the Render dashboard.
-# If Render gives the service a different URL than https://aasiom-erp-i2hj.onrender.com, update CORS_ORIGINS.
+# The service's own web address is picked up automatically (RENDER_EXTERNAL_URL). Set CORS_ORIGINS only for a custom domain.
 services:
   - type: web
-    name: aasiom-erp
+    name: aasiom-erp-ai
     runtime: node
     plan: free
     buildCommand: cd backend && npm ci --include=dev && npm run build && cd ../frontend && npm ci --include=dev && npm run build
@@ -29,11 +29,7 @@ services:
         value: "2000"
       - key: AI_SCHEDULER
         value: "true"
-      - key: CORS_ORIGINS
-        value: https://aasiom-erp-i2hj.onrender.com
       - key: NEXT_PUBLIC_USE_MOCK
         value: "false"
       - key: API_PROXY_TARGET
         value: http://127.0.0.1:4000
-      - key: KEEP_ALIVE_URL
-        value: https://aasiom-erp-i2hj.onrender.com/api/v1/health

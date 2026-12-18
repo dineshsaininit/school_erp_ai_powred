@@ -11,7 +11,7 @@ import { Ctx, type RequestCtx, RequirePermission } from "../../common/context";
 import { badRequest, conflict, forbidden, notFound, ZodPipe } from "../../common/errors";
 import { LookupsService } from "../../common/lookups.service";
 import { ScopeService } from "../../common/scope.service";
-import { stageOfGrade, type Stage } from "../../common/stages";
+import { stageForGradeName, type Stage } from "../../common/stages";
 import { attendancePct, newId, todayIn } from "../../common/util";
 import { zDate, zId } from "../../common/validation";
 import { DB, type Db } from "../../database/db";
@@ -58,7 +58,7 @@ export class HpcController {
     const [e] = await this.db.select({ gradeId: enrollments.gradeId }).from(enrollments)
       .where(and(eq(enrollments.schoolId, schoolId), eq(enrollments.studentId, studentId), eq(enrollments.status, "ACTIVE")));
     if (!e) throw badRequest("Student is not actively enrolled");
-    return stageOfGrade(lk.grade.get(e.gradeId)?.name ?? "");
+    return stageForGradeName(lk.grade.get(e.gradeId)?.name ?? "");
   }
 
   /* ----- templates & framework ----- */
@@ -149,7 +149,7 @@ export class HpcController {
     const lk = await this.lookups.load(ctx.schoolId);
     const sec = lk.section.get(q.sectionId);
     if (!sec) throw notFound("Section");
-    const stage = stageOfGrade(lk.grade.get(sec.gradeId)?.name ?? "");
+    const stage = stageForGradeName(lk.grade.get(sec.gradeId)?.name ?? "");
     const roster = await this.db.select({ id: students.id, name: students.fullName }).from(enrollments).innerJoin(students, eq(students.id, enrollments.studentId))
       .where(and(eq(enrollments.schoolId, ctx.schoolId), eq(enrollments.sectionId, q.sectionId), eq(enrollments.status, "ACTIVE")));
     const comps = await this.db.select().from(hpcCompetencies).where(and(eq(hpcCompetencies.schoolId, ctx.schoolId), eq(hpcCompetencies.stage, stage))).orderBy(asc(hpcCompetencies.position));

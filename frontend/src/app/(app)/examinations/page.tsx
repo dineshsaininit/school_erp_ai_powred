@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Award, CalendarDays, CheckCircle2, Download, FileSpreadsheet, Lock, Medal, Printer, Save, Send, Trophy } from "lucide-react";
 import { api } from "@/lib/api";
+import { marksBarred, stageForClassName, stageLabel } from "@/lib/stages";
 import { useApi, useAcademicYear } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { addDaysIso, cn, downloadCsv, fmtDate, todayIso } from "@/lib/utils";
@@ -282,6 +283,26 @@ function ReportCard({ studentId }: { studentId: string }) {
   if (!s) return <Skeleton className="h-[600px] rounded-2xl" />;
   const subjects = s.results[0]?.subjects.map((x) => x.subject) ?? [];
   const overall = s.results.at(-1);
+  // SRS GRD-01: Foundational Stage learners are assessed by observation, not marks.
+  // No marks card is rendered for them; the Holistic Progress Card is their report.
+  const stage = stageForClassName(s.className);
+  if (marksBarred(stage)) {
+    return (
+      <Card className="mx-auto max-w-4xl p-8 text-center">
+        <p className="font-display text-lg font-bold">{s.fullName} is in the {stageLabel(stage)} Stage</p>
+        <p className="mx-auto mt-3 max-w-xl text-sm text-muted">
+          Learners in {s.className} are assessed through observation of their progress against curricular
+          goals and competencies, not through marks or grades. A marks-based progress report is not issued
+          for this class.
+        </p>
+        <p className="mx-auto mt-3 max-w-xl text-sm text-muted">
+          Their Holistic Progress Card covers competency levels for each term, the teacher&rsquo;s narrative,
+          the learner&rsquo;s own reflections, peer and parent feedback, and a portfolio of their work.
+        </p>
+        <p className="mt-4 text-xs text-subtle">CBSE Holistic Progress Card, Foundational Stage &middot; NCF-FS 2022</p>
+      </Card>
+    );
+  }
   return (
     <>
       <div className="no-print mb-3 flex justify-end gap-2"><Button variant="outline" onClick={() => window.print()}><Download className="h-4 w-4" /> Download PDF</Button><Button onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button></div>

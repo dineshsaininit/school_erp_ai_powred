@@ -9,7 +9,7 @@ import { Ctx, type RequestCtx, RequirePermission } from "../../common/context";
 import { badRequest, forbidden, notFound, ZodPipe } from "../../common/errors";
 import { LookupsService } from "../../common/lookups.service";
 import { ScopeService } from "../../common/scope.service";
-import { stageOfGrade } from "../../common/stages";
+import { stageForGradeName } from "../../common/stages";
 import { zId, zOpt } from "../../common/validation";
 import { DB, type Db } from "../../database/db";
 import { enrollments, hpcCompetencies, hpcObservations, students } from "../../database/schema";
@@ -52,7 +52,7 @@ export class AiTeacherController {
     const [en] = await this.db.select({ gradeId: enrollments.gradeId }).from(enrollments).where(and(eq(enrollments.studentId, b.studentId), eq(enrollments.status, "ACTIVE")));
     if (!en) throw badRequest("Student is not actively enrolled");
     const lk = await this.lookups.load(ctx.schoolId);
-    const stage = stageOfGrade(lk.grade.get(en.gradeId)?.name ?? "");
+    const stage = stageForGradeName(lk.grade.get(en.gradeId)?.name ?? "");
 
     const obs = await this.db.select({ code: hpcCompetencies.code, domain: hpcCompetencies.domain, text: hpcCompetencies.text, level: hpcObservations.level, note: hpcObservations.note, on: hpcObservations.observedOn })
       .from(hpcObservations).innerJoin(hpcCompetencies, eq(hpcCompetencies.id, hpcObservations.competencyId))
@@ -103,7 +103,7 @@ export class AiTeacherController {
     const [en] = await this.db.select({ gradeId: enrollments.gradeId }).from(enrollments).where(and(eq(enrollments.studentId, b.studentId), eq(enrollments.status, "ACTIVE")));
     if (!st || !en) throw badRequest("Student is not actively enrolled");
     const lk = await this.lookups.load(ctx.schoolId);
-    const stage = stageOfGrade(lk.grade.get(en.gradeId)?.name ?? "");
+    const stage = stageForGradeName(lk.grade.get(en.gradeId)?.name ?? "");
     const comps = await this.db.select({ id: hpcCompetencies.id, code: hpcCompetencies.code, domain: hpcCompetencies.domain, text: hpcCompetencies.text }).from(hpcCompetencies)
       .where(and(eq(hpcCompetencies.schoolId, ctx.schoolId), eq(hpcCompetencies.stage, stage))).orderBy(asc(hpcCompetencies.position));
 
