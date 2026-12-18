@@ -7,6 +7,7 @@ import request from "supertest";
 import { createApp } from "../src/app.factory";
 import { loadConfig } from "../src/config";
 import { openDatabase, type DbHandle } from "../src/database/db";
+import { photos, schools } from "../src/database/schema";
 import { seed } from "../src/database/seed/seed";
 
 const ORIGIN = "http://localhost:3000";
@@ -127,6 +128,9 @@ describe("SRS v2.1: documents", () => {
     expect((await principal.post(`/document-requests/${r.id}/approve`)).status).toBe(409);
     await office.post(`/document-requests/${r.id}/verify`, { decision: "VERIFIED" }).expect(201);
     await principal.post(`/document-requests/${r.id}/approve`).expect(201);
+    const noPhoto = await principal.post(`/document-requests/${r.id}/issue`);
+    expect([noPhoto.status, JSON.stringify(noPhoto.body)]).toEqual([409, expect.stringContaining("photo")]);
+    await handle.db.insert(photos).values({ id: "ph-bonafide", schoolId: (await handle.db.select().from(schools))[0].id, ownerType: "STUDENT", ownerId: kid, mimeType: "image/png", size: 3, data: Buffer.from("png") });
     const issued = (await principal.post(`/document-requests/${r.id}/issue`)).body;
     expect(issued.issueNumber).toMatch(/^DOC-\d{4}-\d{6}$/);
     const pub = await request(app.getHttpServer()).get(`/api/v1/documents/verify/${issued.issueNumber}`);
@@ -136,7 +140,7 @@ describe("SRS v2.1: documents", () => {
     expect((await request(app.getHttpServer()).get(`/api/v1/documents/verify/${issued.issueNumber}`)).body.valid).toBe(false);
   });
 
-  it("holds an optional fee-gated document for dues but never a protected transfer certificate", async () => {
+  it("holds an optional fee-gated document for dues and a leaving certificate until every fee is paid", async () => {
     const parent = await as("parent@mail.com"), office = await as("office@aasiom.in"), principal = await as("principal@aasiom.in");
     const kid = parent.user.linkedIds[1] as string;
     await handle.db.execute(sql`update document_types set fee_hold = true where code = 'CHARACTER'`);
@@ -146,7 +150,13 @@ describe("SRS v2.1: documents", () => {
     expect((await principal.post(`/document-requests/${gated.id}/approve`)).body.status).toBe("AWAITING_CLEARANCE");
     const tc = (await parent.post("/document-requests", { studentId: kid, typeCode: "TC", purpose: "Moving to another school" })).body;
     await office.post(`/document-requests/${tc.id}/verify`, { decision: "VERIFIED" }).expect(201);
+    expect((await principal.post(`/document-requests/${tc.id}/approve`)).body.status).toBe("AWAITING_CLEARANCE");
+    await handle.db.execute(sql`update fee_invoices set paid = amount - concession, status = 'PAID' where student_id = ${kid}`);
     expect((await principal.post(`/document-requests/${tc.id}/approve`)).body.status).toBe("APPROVED");
+    await handle.db.execute(sql`update fee_invoices set paid = 0, status = 'OVERDUE' where id = 'inv-hold-1'`);
+    expect((await principal.post(`/document-requests/${tc.id}/issue`)).status).toBe(409);
+    await handle.db.execute(sql`update fee_invoices set paid = amount - concession, status = 'PAID' where id = 'inv-hold-1'`);
+    expect((await principal.post(`/document-requests/${tc.id}/issue`)).status).toBe(201);
   });
 });
 

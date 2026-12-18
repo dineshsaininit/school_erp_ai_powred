@@ -12,6 +12,9 @@ import {
   Avatar, Badge, Button, Card, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Pagination, Progress, Segmented, Select, TableSkeleton,
 } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
+import { office } from "@/lib/office";
+import { CASTE_CATEGORIES, ListSelect } from "@/components/office/ListSelect";
+import { groupAadhaar } from "@/components/office/student";
 
 const PAGE = 20;
 
@@ -162,12 +165,18 @@ function AddStudentModal({ open, onClose, onCreated }: { open: boolean; onClose:
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<Record<string, string>>({});
   const [f, setF] = useState({ fullName: "", admissionNumber: `AES/2026/${Math.floor(Math.random() * 9000 + 1000)}`, dateOfBirth: "", gender: "M" as "M" | "F", sectionId: "", guardianName: "", guardianPhone: "", relationship: "FATHER" as GuardianRelationship });
+  const none = { caste: "", casteCategory: "", previousSchool: "", grNumber: "", penNumber: "", isStaffWard: false, aadhaar: "", guardianAadhaar: "", otherName: "", otherPhone: "", otherAadhaar: "" };
+  const [x, setX] = useState(none);
+  const setx = (k: Exclude<keyof typeof none, "isStaffWard">) => (e: React.ChangeEvent<HTMLInputElement>) => setX({ ...x, [k]: e.target.value });
+  const uid = (k: "aadhaar" | "guardianAadhaar" | "otherAadhaar") => ({ inputMode: "numeric" as const, autoComplete: "off", placeholder: "12 digits", value: x[k], onChange: (e: React.ChangeEvent<HTMLInputElement>) => setX({ ...x, [k]: groupAadhaar(e.target.value) }) });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
-  useEffect(() => { if (open) { setStep(0); setErr({}); } }, [open]);
+  useEffect(() => { if (open) { setStep(0); setErr({}); setX(none); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const validate = () => {
-    const e: Record<string, string> = {};
+    const e: Record<string, string> = {}, badUid = (v: string) => !!v && v.replace(/\D/g, "").length !== 12;
     if (step === 0) {
+      if (x.penNumber && !/^\d{11}$/.test(x.penNumber)) e.penNumber = "PEN has 11 digits";
+      if (badUid(x.aadhaar)) e.aadhaar = "Aadhaar has 12 digits";
       if (f.fullName.trim().length < 2) e.fullName = "Enter the student’s full name";
       if (!/^[A-Za-z0-9][A-Za-z0-9./_-]{0,63}$/.test(f.admissionNumber)) e.admissionNumber = "Letters, digits and . / _ - only (max 64)";
     }
@@ -175,6 +184,9 @@ function AddStudentModal({ open, onClose, onCreated }: { open: boolean; onClose:
     if (step === 2) {
       if (f.guardianName.trim().length < 2) e.guardianName = "Enter guardian name";
       if (!/^\+?[0-9 ]{10,15}$/.test(f.guardianPhone)) e.guardianPhone = "Enter a valid phone number";
+      if (badUid(x.guardianAadhaar)) e.guardianAadhaar = "Aadhaar has 12 digits";
+      if (badUid(x.otherAadhaar)) e.otherAadhaar = "Aadhaar has 12 digits";
+      if (!x.otherName.trim() && (x.otherPhone || x.otherAadhaar)) e.otherName = "Enter the name too";
     }
     setErr(e);
     return !Object.keys(e).length;
@@ -184,8 +196,20 @@ function AddStudentModal({ open, onClose, onCreated }: { open: boolean; onClose:
     if (step < 2) return setStep(step + 1);
     setSaving(true);
     try {
-      const s = await api.students.create(f);
-      toast({ kind: "success", title: "Student admitted", description: `${s.fullName} enrolled in ${s.className}` });
+      const { caste, casteCategory, previousSchool, grNumber, penNumber } = x;
+      const more = Object.fromEntries(Object.entries({ caste, casteCategory, previousSchool, grNumber, penNumber }).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+      const s = await api.students.create({ ...f, ...more, ...(x.isStaffWard ? { isStaffWard: true } : {}) } as Parameters<typeof api.students.create>[0]);
+      // The student exists now: a problem with the extra details must not look like a failed admission.
+      const failed: string[] = [], extra = async (what: string, fn: () => Promise<unknown>) => { try { await fn(); } catch (e) { failed.push(`${what}: ${(e as Error).message}`); } };
+      if (x.aadhaar) await extra("Student's Aadhaar", () => office.saveAadhaar(s.id, null, x.aadhaar));
+      if (x.guardianAadhaar) await extra("Parent's Aadhaar", async () => { const g = (await api.students.get(s.id)).guardians[0]; await office.saveAadhaar(s.id, g.guardianId, x.guardianAadhaar); });
+      if (x.otherName.trim()) await extra("Second parent", async () => {
+        const r = await office.addGuardian(s.id, { fullName: x.otherName.trim(), relationship: f.relationship === "FATHER" ? "MOTHER" : "FATHER", ...(x.otherPhone.trim() ? { phone: x.otherPhone.trim() } : {}) });
+        if (x.otherAadhaar && r.guardianId) await office.saveAadhaar(s.id, r.guardianId, x.otherAadhaar);
+      });
+      const mother = f.relationship === "MOTHER" ? f.guardianName : f.relationship === "FATHER" ? x.otherName : "";
+      if (mother.trim()) await extra("Mother's name", () => office.patchStudent(s.id, { motherName: mother.trim() }));
+      toast(failed.length ? { kind: "warning", title: "Student admitted, but some details were not saved", description: failed.join("; ") } : { kind: "success", title: "Student admitted", description: `${s.fullName} enrolled in ${s.className}. Add documents and the fee on the student's page.` });
       onCreated(s.id);
     } catch (e) {
       setErr({ admissionNumber: (e as Error).message }); setStep(0);
@@ -214,6 +238,13 @@ function AddStudentModal({ open, onClose, onCreated }: { open: boolean; onClose:
           <Field label="Admission number" error={err.admissionNumber} hint="Unique within the school"><Input value={f.admissionNumber} onChange={set("admissionNumber")} /></Field>
           <Field label="Date of birth"><Input type="date" value={f.dateOfBirth} onChange={set("dateOfBirth")} /></Field>
           <Field label="Gender"><Select value={f.gender} onChange={set("gender")}><option value="M">Male</option><option value="F">Female</option></Select></Field>
+          <Field label="Aadhaar number (optional)" error={err.aadhaar} hint="Stored encrypted"><Input {...uid("aadhaar")} /></Field>
+          <Field label="General Register no. (GR)" hint="Given by the school"><Input value={x.grNumber} maxLength={30} onChange={setx("grNumber")} /></Field>
+          <Field label="PEN" error={err.penNumber} hint="Permanent Education No. (Govt)"><Input inputMode="numeric" value={x.penNumber} onChange={(e) => setX({ ...x, penNumber: e.target.value.replace(/\D/g, "").slice(0, 11) })} /></Field>
+          <div><p className="label">Caste</p><ListSelect type="caste" label="caste" value={x.caste} onChange={(v) => setX({ ...x, caste: v })} /></div>
+          <div><p className="label">Category</p><ListSelect type="caste_category" label="category" defaults={CASTE_CATEGORIES} value={x.casteCategory} onChange={(v) => setX({ ...x, casteCategory: v })} /></div>
+          <div className="sm:col-span-2"><p className="label">Previous school</p><ListSelect type="previous_school" label="previous school" value={x.previousSchool} onChange={(v) => setX({ ...x, previousSchool: v })} /></div>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={x.isStaffWard} onChange={(e) => setX({ ...x, isStaffWard: e.target.checked })} /> Child of a teacher / staff member (gets the staff fee concession)</label>
         </div>
       )}
       {step === 1 && (
@@ -230,9 +261,14 @@ function AddStudentModal({ open, onClose, onCreated }: { open: boolean; onClose:
       )}
       {step === 2 && (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Guardian name" error={err.guardianName} className="sm:col-span-2"><Input value={f.guardianName} onChange={set("guardianName")} /></Field>
+          <Field label="Parent's full name" error={err.guardianName} className="sm:col-span-2"><Input value={f.guardianName} onChange={set("guardianName")} /></Field>
           <Field label="Relationship"><Select value={f.relationship} onChange={set("relationship")}><option value="FATHER">Father</option><option value="MOTHER">Mother</option><option value="GUARDIAN">Guardian</option><option value="OTHER">Other</option></Select></Field>
           <Field label="Phone" error={err.guardianPhone}><Input value={f.guardianPhone} onChange={set("guardianPhone")} placeholder="+91 98xxxxxxxx" /></Field>
+          <Field label="Parent's Aadhaar (optional)" error={err.guardianAadhaar} className="sm:col-span-2"><Input {...uid("guardianAadhaar")} /></Field>
+          <p className="border-t pt-4 text-sm font-semibold sm:col-span-2">{f.relationship === "FATHER" ? "Mother" : "Father"} (optional)</p>
+          <Field label="Full name" error={err.otherName} className="sm:col-span-2"><Input value={x.otherName} onChange={setx("otherName")} /></Field>
+          <Field label="Phone"><Input inputMode="tel" value={x.otherPhone} onChange={setx("otherPhone")} /></Field>
+          <Field label="Aadhaar" error={err.otherAadhaar}><Input {...uid("otherAadhaar")} /></Field>
         </div>
       )}
     </Modal>

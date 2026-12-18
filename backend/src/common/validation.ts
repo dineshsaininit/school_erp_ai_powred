@@ -11,9 +11,9 @@ export const zPage = {
 /** Optional query-string filter: empty string means "not set". */
 export const zOpt = <T extends z.ZodTypeAny>(t: T) => z.preprocess((v) => (v === "" ? undefined : v), t.optional());
 
-/** Removes bookkeeping columns before a row goes out over the API. */
-export function clean<T extends Record<string, unknown>>(row: T): Omit<T, "schoolId" | "createdAt" | "updatedAt"> {
-  const { schoolId: _s, createdAt: _c, updatedAt: _u, ...rest } = row as T & { schoolId?: unknown; createdAt?: unknown; updatedAt?: unknown };
+/** Removes bookkeeping columns (and the encrypted Aadhaar) before a row goes out over the API. */
+export function clean<T extends Record<string, unknown>>(row: T): Omit<T, "schoolId" | "createdAt" | "updatedAt" | "aadhaarEnc"> {
+  const { schoolId: _s, createdAt: _c, updatedAt: _u, aadhaarEnc: _a, ...rest } = row as T & { aadhaarEnc?: unknown; schoolId?: unknown; createdAt?: unknown; updatedAt?: unknown };
   return rest;
 }
 /** Drops null values so optional fields are absent, as in the frontend types. */

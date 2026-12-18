@@ -2,7 +2,8 @@
  * Document requests and the issue register (SRS v2.1 §9, REG-04).
  *
  * Flow: Submitted → Verification → Approved → Issued (or Needs information / Awaiting clearance / Rejected /
- * Cancelled / Revoked). Protected types (e.g. transfer certificate) bypass every fee hold by construction.
+ * Cancelled / Revoked). The leaving certificate (TC) needs all fees paid, for every class: the school's own decision
+ * of 18 Dec 2026, taken knowing RTE Act s.5. To undo it, set document_types.fee_hold = false for TC.
  */
 import { Body, Controller, Get, Inject, Param, Post } from "@nestjs/common";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -17,7 +18,7 @@ import { zDate, zId } from "../../common/validation";
 import { APP_CONFIG } from "../auth/auth.service";
 import type { AppConfig } from "../../config";
 import { DB, type Db } from "../../database/db";
-import { documentRequests, documentTypes, feeInvoices, schoolProfile, students } from "../../database/schema";
+import { documentRequests, documentTypes, feeInvoices, photos, schoolProfile, students } from "../../database/schema";
 
 const Create = z.object({ studentId: zId, typeCode: z.string().trim().min(1).max(40), purpose: z.string().trim().min(3).max(300), neededBy: zDate.optional() }).strict();
 const Verify = z.object({ decision: z.enum(["VERIFIED", "NEEDS_INFO", "REJECTED"]), note: z.string().trim().max(500).optional() }).strict();
@@ -118,8 +119,8 @@ export class DocumentsController {
   }
 
   /**
-   * Release authority. Protected types skip fee clearance entirely (RTE s.5(3)); other types are held only when the school
-   * has explicitly set a fee policy on the type, and are re-evaluated on every approve call.
+   * Release authority. Types with a fee hold wait until every fee is paid (checked again on every approve and on issue);
+   * a type marked protected is never held.
    */
   @RequirePermission("documents:issue")
   @Post("document-requests/:id/approve")
@@ -140,6 +141,15 @@ export class DocumentsController {
   async issue(@Ctx() ctx: RequestCtx, @Param("id") id: string) {
     const r = await this.get(ctx, id);
     if (r.status !== "APPROVED") throw conflict(`Request is ${r.status}; it must be approved first`);
+    const t = await this.typeOf(ctx, r.typeCode);
+    if (!t.protected && t.feeHold) {
+      const due = await this.dues(ctx.schoolId, r.studentId);
+      if (due > 0) throw conflict(`Fees of ₹${due.toLocaleString("en-IN")} are pending. ${t.name} can be issued after all fees are paid.`);
+    }
+    if (r.typeCode === "BONAFIDE") { // the school's rule: no bonafide without the student's photo
+      const [pic] = await this.db.select({ id: photos.id }).from(photos).where(and(eq(photos.schoolId, ctx.schoolId), eq(photos.ownerType, "STUDENT"), eq(photos.ownerId, r.studentId)));
+      if (!pic) throw conflict("The bonafide certificate needs the student's photo. Add it on the student's page, under Documents.");
+    }
     const [p] = await this.db.select().from(schoolProfile).where(eq(schoolProfile.schoolId, ctx.schoolId));
     if (this.cfg.nodeEnv === "production" && (!p || isPlaceholder(p.udiseCode) || isPlaceholder(p.affiliationNo) || isPlaceholder(p.address))) {
       throw conflict("The school profile still holds placeholder UDISE / affiliation / address. Complete Settings → School profile before issuing documents.");

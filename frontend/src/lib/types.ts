@@ -82,7 +82,13 @@ export interface Student {
   address: string;
   city: string;
   admissionDate: string;
-  /* From the paper admission form (backend only; absent in the demo dataset). Aadhaar is only ever the last 4 digits. */
+  /* From the paper admission form (backend only; absent in the demo dataset). The full Aadhaar is never in here, only its last 4 digits. */
+  caste?: string;
+  casteCategory?: string;
+  grNumber?: string;
+  penNumber?: string;
+  isStaffWard?: boolean;
+  hasFullAadhaar?: boolean;
   placeOfBirth?: string;
   previousSchool?: string;
   motherName?: string;
@@ -102,6 +108,7 @@ export interface Guardian {
   occupation?: string;
   qualification?: string;
   aadhaarLast4?: string;
+  hasFullAadhaar?: boolean;
   status: LifecycleStatus;
 }
 export interface StudentGuardianLink {
@@ -179,6 +186,8 @@ export interface FeeInvoice {
   concession: number;
   paid: number;
   status: "PAID" | "PARTIAL" | "PENDING" | "OVERDUE";
+  /** Office note, e.g. where an imported figure came from and any discount. */
+  note?: string;
 }
 export interface Payment {
   id: string;
@@ -193,6 +202,24 @@ export interface Payment {
   reference?: string;
 }
 export interface FeeComponent { id: string; name: string; amount: number; frequency: "ANNUAL" | "TERM" | "ONE_TIME"; optional: boolean }
+/** Everything a printed fee receipt shows for one payment. */
+export interface FeeReceipt extends Payment {
+  /** When the payment was recorded (ISO timestamp). */
+  time: string;
+  studentName: string;
+  admissionNumber: string;
+  className: string;
+  rollNumber: number | null;
+  academicYear: string;
+  guardian: { name: string; relationship: "MOTHER" | "FATHER" | "GUARDIAN" | "OTHER"; phone: string } | null;
+  invoice: { installment: string; dueDate: string; amount: number; concession: number; net: number; note: string };
+  /** Paid on this fee before this receipt (includes amounts received before the school used this system). */
+  paidBefore: number;
+  /** Of paidBefore: received before this system was used, so it has no receipt here. */
+  paidOutside: number;
+  balanceAfter: number;
+  earlier: { receiptNo: string; date: string; amount: number }[];
+}
 
 export interface Exam {
   id: string;
@@ -324,7 +351,9 @@ export interface StaffCreateInput {
   employmentType?: "PERMANENT" | "CONTRACT" | "PART_TIME" | "VISITING";
   departmentId?: string; designationId?: string; email?: string; phone?: string; qualification?: string; experienceYears?: number;
 }
-export interface SchoolProfile { name: string; code: string; udiseCode: string; affiliationNo: string; address: string; dpoContact: string; identityComplete: boolean }
+export interface SchoolProfile { name: string; code: string; udiseCode: string; affiliationNo: string; address: string; dpoContact: string; identityComplete: boolean;
+  bankAccountName?: string; bankName?: string; bankBranch?: string; bankAccountNo?: string; bankIfsc?: string; upiId?: string;
+  staffWardPercent?: number; autoFeeReminders?: boolean; feeReminderDays?: number }
 export interface UserAccount {
   id: string; email: string; phone?: string; fullName: string; role: Role; title: string; staffId?: string; studentIds: string[];
   status: "ACTIVE" | "INACTIVE"; lastLoginAt?: string; twoStep?: boolean; mustChangePassword?: boolean;
@@ -336,4 +365,4 @@ export interface ParentSlip { name: string; phone: string; password: string; chi
 export interface BulkParentsResult { families: number; newAccounts: number; newLinks: number; childrenWithoutMobile: number; phoneUsedByStaff: number; withoutMobile: { name: string; admissionNumber: string }[]; slips: ParentSlip[] }
 export interface ExamCreateInput { name: string; term: string; startDate: string; endDate: string; maxMarks: number; subjectIds: string[]; gradeIds: string[] }
 export interface BillInput { gradeId?: string; annualAmount: number; installments: { name: string; dueDate: string }[]; dryRun?: boolean }
-export interface BillResult { students: number; invoices: number; skipped: number; perStudent: number; perInstallment: number[] }
+export interface BillResult { students: number; invoices: number; skipped: number; perStudent: number; perInstallment: number[]; staffWards?: number; staffWardPercent?: number }

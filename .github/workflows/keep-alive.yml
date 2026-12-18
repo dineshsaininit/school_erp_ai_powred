@@ -11,4 +11,4 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Ping app
-        run: curl -fsS --max-time 120 --retry 2 https://aasiom-erp-i2hj.onrender.com/api/v1/health || true
+        run: curl -fsS --max-time 120 --retry 2 https://aasiom-erp-ai.onrender.com/api/v1/health || true

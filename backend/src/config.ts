@@ -38,6 +38,8 @@ export interface AppConfig {
   aiMonthlyCallLimit: number;
   /** Send uploaded admission documents (birth certificates, ID cards) to the AI provider. Off unless the school agrees. */
   aiDocumentReading: boolean;
+  /** Secret that encrypts full Aadhaar numbers. Empty = full numbers cannot be saved (last 4 digits still can). */
+  aadhaarKey: string;
   /** Run the weekly coverage nudges and attendance alerts in-process (Mondays). */
   aiScheduler: boolean;
 }
@@ -57,6 +59,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     loginAccountMaxFailures: num(env.LOGIN_ACCOUNT_MAX_FAILURES, 10),
     loginWindowMinutes: num(env.LOGIN_WINDOW_MINUTES, 15),
     deviceSecret: env.DEVICE_COOKIE_SECRET ?? "",
+    aadhaarKey: env.AADHAAR_KEY ?? "",
     aiApiKey: env.ANTHROPIC_API_KEY ?? "",
     aiModel: env.AI_MODEL || "claude-haiku-5-5",
     aiBaseUrl: (env.AI_BASE_URL || "https://api.anthropic.com").replace(/\/$/, ""),

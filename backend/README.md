@@ -73,7 +73,12 @@ the forms: students, guardians (siblings share one record), passport photos, and
 - It **refuses to run while any account still uses the published demo password**. `--rotate-demo-passwords` sets a
   new random password on each such account, signs it out, and writes the new passwords to
   `.data/rotated-passwords-<date>.txt` (mode 0600; `--credentials-out <file>` to choose). Store them, then delete the file.
-- Aadhaar numbers are stored only as their **last 4 digits**; religion and caste are never stored (SRS 3.3).
+- Caste and full Aadhaar numbers come from a separate private file: `npm run db:import-form-ids -- <plan.json>` (dry run),
+  then `--apply`. It needs `AADHAAR_KEY`, the same value as on the server. Numbers that are unclear on the paper are listed
+  for the office, never guessed. The plan holds full Aadhaar numbers: delete it once the import is done.
+- The forms import stores only the **last 4 digits** of Aadhaar numbers. Full numbers are optional, encrypted with
+  `AADHAAR_KEY`, shown only to admin and office staff on request, and every view is logged. Caste is stored because the
+  school prints it on certificates; religion is never stored.
 - Each student keeps `sourceRef` (PDF and page) and `remarks` (what to check against the paper form). Staff see
   these on the profile as "Office notes"; parents and students never do.
 - **Adding more forms later** (for example the next classes): `npm run db:import-forms -- <dir> --add-new-students`.

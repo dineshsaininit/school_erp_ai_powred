@@ -26,7 +26,7 @@ export async function seedSrs(tx: Tx, sid: string, books: { id: string; copies: 
     { code: "BONAFIDE", name: "Bonafide certificate", schoolId: sid },
     { code: "ATTENDANCE_75", name: "75% attendance certificate", schoolId: sid },
     { code: "CHARACTER", name: "Character certificate", schoolId: sid },
-    { code: "TC", name: "Transfer / leaving certificate", schoolId: sid, protected: true, needsHead: true },
+    { code: "TC", name: "Transfer / leaving certificate", schoolId: sid, feeHold: true, needsHead: true },
   ]);
   const levels = {
     BEGINNER: { en: "Beginner", mr: "सुरुवात" },

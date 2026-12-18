@@ -3,15 +3,22 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { ArrowLeft, Award, Banknote, Briefcase, Building2, CalendarDays, GraduationCap, Mail, Pencil, Phone } from "lucide-react";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { office, payModeLabel } from "@/lib/office";
 import { useApi } from "@/lib/hooks";
 import { fmtDate, money } from "@/lib/utils";
-import { Avatar, Badge, Button, Card, CardHeader, ErrorState, Skeleton, Tabs } from "@/components/ui";
+import { Avatar, Badge, Button, Card, CardHeader, ErrorState, Field, Input, Modal, Skeleton, Tabs } from "@/components/ui";
+import { useAction } from "@/components/ui/toast";
 import { TimetableGrid } from "@/components/TimetableGrid";
 
 export default function StaffProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const [tab, setTab] = useState<"overview" | "timetable" | "assignments" | "payroll">("overview");
   const p = useApi(() => api.staff.get(id), [id]);
+  const { user } = useAuth();
+  const { run, busy } = useAction();
+  const sal = useApi(() => office.salaries({ staffId: id }), [id]);
+  const [f, setF] = useState<{ fullName: string; phone: string; email: string; qualification: string; monthlySalary: string } | null>(null);
   if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
   const s = p.data;
   if (!s) return <div className="space-y-4"><Skeleton className="h-56 rounded-2xl" /><Skeleton className="h-96 rounded-2xl" /></div>;
@@ -28,7 +35,7 @@ export default function StaffProfilePage({ params }: { params: Promise<{ id: str
             <div className="flex flex-wrap items-center gap-2"><h1 className="font-display text-2xl font-bold">{s.fullName}</h1><Badge tone={s.status === "ACTIVE" ? "success" : "neutral"} dot>{s.status.toLowerCase()}</Badge>{s.canTeach && <Badge tone="violet">Teaching</Badge>}</div>
             <p className="mt-1 text-sm text-muted">{s.designation} · {s.department} · {s.staffCode}</p>
           </div>
-          <Button size="sm"><Pencil className="h-4 w-4" /> Edit</Button>
+          {user?.role === "SCHOOL_ADMIN" && <Button size="sm" onClick={() => setF({ fullName: s.fullName, phone: s.phone ?? "", email: s.email ?? "", qualification: s.qualification ?? "", monthlySalary: String(s.monthlySalary ?? 0) })}><Pencil className="h-4 w-4" /> Edit</Button>}
         </div>
         <Tabs className="px-4" value={tab} onChange={setTab} items={[{ value: "overview", label: "Overview" }, { value: "timetable", label: "Timetable", count: load }, { value: "assignments", label: "Assignments", count: s.assignments.length }, { value: "payroll", label: "Salary" }]} />
       </Card>
@@ -81,18 +88,35 @@ export default function StaffProfilePage({ params }: { params: Promise<{ id: str
             <Card className="p-5">
               <span className="grid h-11 w-11 place-items-center rounded-xl bg-success-soft text-success"><Banknote className="h-5 w-5" /></span>
               <p className="mt-4 text-sm text-muted">Monthly gross</p><p className="font-display text-3xl font-bold">{money(s.monthlySalary)}</p>
-              <p className="mt-1 text-xs text-subtle">Bank details are masked for privacy</p>
             </Card>
             <Card className="lg:col-span-2">
-              <CardHeader title="Recent salary payments" />
+              <CardHeader title="Salary payments" action={<Link href="/salaries" className="text-sm font-semibold text-primary hover:underline">Open Salaries</Link>} />
               <div className="overflow-x-auto p-2"><table className="table-base">
-                <thead><tr><th>Month</th><th>Gross</th><th>Deductions</th><th>Net pay</th><th>Status</th></tr></thead>
-                <tbody>{["October 2026", "September 2026", "August 2026", "July 2026"].map((m) => { const ded = Math.round(s.monthlySalary * 0.12); return <tr key={m}><td className="font-medium">{m}</td><td>{money(s.monthlySalary)}</td><td className="text-danger">−{money(ded)}</td><td className="font-semibold">{money(s.monthlySalary - ded)}</td><td><Badge tone="success" dot>paid</Badge></td></tr>; })}</tbody>
+                <thead><tr><th>Month</th><th>Salary</th><th>Allowances</th><th>Deductions</th><th>Net pay</th><th>Status</th></tr></thead>
+                <tbody>
+                  {sal.data?.map((m) => <tr key={m.id}><td className="font-medium">{fmtDate(`${m.month}-01`, { month: "long", year: "numeric" })}</td><td>{money(m.gross)}</td><td>{m.allowances ? money(m.allowances) : "—"}</td><td className="text-danger">{m.deductions ? `−${money(m.deductions)}` : "—"}</td><td className="font-semibold">{money(m.net)}</td><td>{m.paidOn ? <Badge tone="success" dot>Paid {fmtDate(m.paidOn)} · {payModeLabel(m.mode)}</Badge> : <Badge tone="warning" dot>To pay</Badge>}</td></tr>)}
+                  {sal.data && !sal.data.length && <tr><td colSpan={6} className="py-8 text-center text-muted">No salary recorded yet. Prepare the month on the Salaries page.</td></tr>}
+                  {sal.error && <tr><td colSpan={6} className="py-8 text-center text-danger">{sal.error.message}</td></tr>}
+                </tbody>
               </table></div>
             </Card>
           </div>
         )}
       </div>
+      <Modal open={!!f} onClose={() => setF(null)} title="Edit staff" subtitle={s.staffCode}
+        footer={<><Button variant="outline" onClick={() => setF(null)}>Cancel</Button><Button loading={busy} disabled={!f || f.fullName.trim().length < 2} onClick={async () => {
+          if (!f) return;
+          const body = { fullName: f.fullName.trim(), phone: f.phone.trim(), qualification: f.qualification.trim(), monthlySalary: Number(f.monthlySalary || 0), ...(f.email.trim() ? { email: f.email.trim() } : {}) };
+          if (await run(() => office.patchStaff(id, body), { title: "Staff saved" })) { setF(null); p.reload(); }
+        }}>Save</Button></>}>
+        {f && <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Full name" className="sm:col-span-2"><Input value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} /></Field>
+          <Field label="Phone"><Input inputMode="tel" maxLength={20} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+          <Field label="Email"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+          <Field label="Qualification"><Input maxLength={150} value={f.qualification} onChange={(e) => setF({ ...f, qualification: e.target.value })} /></Field>
+          <Field label="Monthly salary (₹)" hint="Used when the month's salaries are prepared"><Input inputMode="numeric" value={f.monthlySalary} onChange={(e) => setF({ ...f, monthlySalary: e.target.value.replace(/\D/g, "").slice(0, 7) })} /></Field>
+        </div>}
+      </Modal>
     </>
   );
 }

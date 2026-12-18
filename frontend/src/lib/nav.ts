@@ -1,6 +1,6 @@
 import {
   BarChart3, BookOpen, School, Bus, CalendarDays, CalendarRange, CheckCircle2, ClipboardCheck, FileText, GraduationCap,
-  LayoutDashboard, Library, Megaphone, NotebookPen, Settings, ShieldCheck, Sparkles, Sprout, UserPlus, Users, Wallet, type LucideIcon,
+  LayoutDashboard, Library, Megaphone, NotebookPen, ReceiptText, Settings, ShieldCheck, Sparkles, Sprout, UserPlus, Users, Wallet, Banknote, type LucideIcon,
 } from "lucide-react";
 import type { Role } from "./types";
 
@@ -32,6 +32,8 @@ export const NAV: NavGroup[] = [
   ]},
   { label: "Finance & Operations", items: [
     { href: "/fees", label: "Fees", icon: Wallet, roles: [...MGMT, "ACCOUNTANT", "PARENT"] },
+    { href: "/expenses", label: "Expenses", icon: ReceiptText, roles: [...MGMT, "ACCOUNTANT"] },
+    { href: "/salaries", label: "Salaries", icon: Banknote, roles: [...MGMT, "ACCOUNTANT"] },
     { href: "/documents", label: "Documents", icon: FileText, roles: [...MGMT, "STAFF"] },
     { href: "/requests", label: "Document requests", icon: FileText, roles: [...MGMT, "STAFF", "PARENT", "STUDENT"] },
     { href: "/library", label: "Library", icon: Library, roles: [...MGMT, "STAFF", "STUDENT"] },

@@ -13,9 +13,15 @@ import { enrollmentOut, StudentsService } from "./students.service";
 
 const zRel = z.enum(["MOTHER", "FATHER", "GUARDIAN", "OTHER"]);
 const zPhone = z.string().trim().regex(/^[+0-9 ()-]{7,20}$/, "must be a phone number");
-/** Only the last 4 digits of an Aadhaar number are ever stored. */
+/** Full Aadhaar numbers go through records.controller.ts (encrypted); here only the last 4 digits. */
 const zAadhaar4 = z.string().trim().regex(/^[0-9]{4}$/, "must be the last 4 digits of the Aadhaar number");
 const zText = (max: number) => z.string().trim().max(max).nullable().optional();
+
+const zStudentExtra = {
+  caste: zText(80), casteCategory: zText(40), previousSchool: zText(200), isStaffWard: z.boolean().optional(),
+  grNumber: z.string().trim().regex(/^[A-Za-z0-9/_-]{1,30}$/, "General Register number may contain letters, digits, / _ -").nullable().optional(),
+  penNumber: z.string().trim().regex(/^\d{11}$/, "PEN must be 11 digits").nullable().optional(),
+};
 
 const ListQuery = z.object({
   q: zOpt(z.string().max(100)), gradeId: zOpt(zId), sectionId: zOpt(zId), status: zOpt(zLifecycle), ...zPage,
@@ -29,12 +35,13 @@ const Create = z.object({
   guardianName: zName,
   guardianPhone: zPhone,
   relationship: zRel,
+  ...zStudentExtra,
 }).strict();
 const Patch_ = z.object({
   fullName: zName.optional(), dateOfBirth: zDate.nullable().optional(), gender: z.enum(["M", "F"]).optional(),
   bloodGroup: z.string().trim().max(5).nullable().optional(), address: z.string().trim().max(300).nullable().optional(),
   city: z.string().trim().max(80).nullable().optional(), status: zLifecycle.optional(),
-  placeOfBirth: zText(80), previousSchool: zText(200), motherName: zText(80), aadhaarLast4: zAadhaar4.nullable().optional(), remarks: zText(1000),
+  placeOfBirth: zText(80), ...zStudentExtra, motherName: zText(80), aadhaarLast4: zAadhaar4.nullable().optional(), remarks: zText(1000),
 }).strict();
 const AddGuardian = z.object({
   guardianId: zId.optional(), fullName: zName.optional(), phone: zPhone.optional(), email: z.string().trim().email().max(200).optional(),

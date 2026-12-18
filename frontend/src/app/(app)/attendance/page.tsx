@@ -15,7 +15,6 @@ const MARKS: { v: AttendanceMark; label: string; cls: string }[] = [
   { v: "P", label: "Present", cls: "bg-success text-white" },
   { v: "A", label: "Absent", cls: "bg-danger text-white" },
   { v: "L", label: "Late", cls: "bg-warning text-white" },
-  { v: "H", label: "Half day", cls: "bg-info text-white" },
 ];
 
 export default function AttendancePage() {
@@ -64,7 +63,7 @@ function MarkAttendance() {
   const rows = roster.data?.rows.filter((r) => r.fullName.toLowerCase().includes(q.toLowerCase())) ?? [];
   const counts = MARKS.map((m) => ({ ...m, n: Object.values(marks).filter((x) => x === m.v).length }));
   const total = roster.data?.rows.length ?? 0;
-  const presentPct = total ? Math.round((100 * (counts[0].n + counts[2].n + counts[3].n * 0.5)) / total) : 0;
+  const presentPct = total ? Math.round((100 * (counts[0].n + counts[2].n)) / total) : 0;
   const shiftDate = (n: number) => { const d = new Date(date); d.setDate(d.getDate() + n); setDate(d.toISOString().slice(0, 10)); };
 
   const save = async () => {
@@ -124,7 +123,7 @@ function MarkAttendance() {
           <p className="mt-2 font-display text-4xl font-bold">{presentPct}%</p>
           <p className="text-sm text-muted">present · {total} students</p>
           <Progress value={presentPct} tone={presentPct >= 90 ? "success" : presentPct >= 75 ? "warning" : "danger"} className="mt-4" />
-          <div className="mt-5 grid grid-cols-2 gap-2">
+          <div className="mt-5 grid grid-cols-3 gap-2">
             {counts.map((c) => (
               <div key={c.v} className="rounded-xl bg-surface-2 px-3 py-2.5"><p className="text-[11px] text-muted">{c.label}</p><p className="font-display text-xl font-bold">{c.n}</p></div>
             ))}

@@ -11,6 +11,10 @@ export interface Person { name: string; title: string; heading?: string; message
 
 export const SCHOOL: {
   name: string; short: string; product: string; society: string; tagline: string;
+  /** The trust's name exactly as printed at the top of the school's fee receipt book. */
+  receiptSociety: string;
+  /** Certificate letterhead, as on the school's printed Leaving Certificate. */
+  letterhead: { society: string; address: string; udise: string; email: string; mobile: string; signatory: string[]; place: string };
   city: string; address: string; landmark: string;
   phone: string; phoneRaw: string; email: string; website: string;
   classes: string; board: string; medium: string;
@@ -23,6 +27,16 @@ export const SCHOOL: {
   short: "IOS",
   product: "Aasiom School OS",
   society: "Shivar Education Society",
+  receiptSociety: "Shivar Samajik Vikas V Sanshodhan Seva Sanstha, Jaysingpur's",
+  letterhead: {
+    society: "Shivar Samajik Vikas V Sanshodhan Seva Sanstha, Shirol",
+    address: "414/2, Ankali-Kolhapur Bypass Road, Street Plate Foodmall back side, Udgaon, Tal- Shirol, Dist- Kolhapur – 416101",
+    udise: "27340400707",
+    email: "ioschooljsp@gmail.com",
+    mobile: "9623277817",
+    signatory: ["Principal", "International Olympiad School", "Udgaon (Jaysingpur)"],
+    place: "Jaysingpur",
+  },
   tagline: "",
   city: "Jaysingpur",
   address: "Ankali-Kolhapur Bypass Road, Jaysingpur, Maharashtra 416101",

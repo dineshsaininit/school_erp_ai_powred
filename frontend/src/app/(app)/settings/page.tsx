@@ -10,7 +10,7 @@ import { useApi, useDebounced } from "@/lib/hooks";
 import type { BulkParentsResult, Role, UserAccount } from "@/lib/types";
 import { SCHOOL } from "@/lib/school";
 import { cn, downloadCsv, fmtDate, todayIso } from "@/lib/utils";
-import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Tabs } from "@/components/ui";
+import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Switch, Tabs } from "@/components/ui";
 import { useAction } from "@/components/ui/toast";
 
 type Tab = "school" | "master" | "roles" | "users" | "integrations" | "system";
@@ -37,11 +37,16 @@ export default function SettingsPage() {
 function SchoolProfile() {
   const { run, busy } = useAction();
   const s = useApi(() => api.admin.school());
-  const [f, setF] = useState({ name: "", udiseCode: "", affiliationNo: "", address: "", dpoContact: "" });
+  const [f, setF] = useState({ name: "", udiseCode: "", affiliationNo: "", address: "", dpoContact: "", bankAccountName: "", bankName: "", bankBranch: "", bankAccountNo: "", bankIfsc: "", upiId: "", staffWardPercent: "35", autoFeeReminders: false, feeReminderDays: "7" });
   useEffect(() => {
-    if (s.data) setF({ name: s.data.name, udiseCode: /^\d{11}$/.test(s.data.udiseCode) ? s.data.udiseCode : "", affiliationNo: /^\d{6,10}$/.test(s.data.affiliationNo) ? s.data.affiliationNo : "", address: s.data.address, dpoContact: s.data.dpoContact });
+    if (s.data) setF({ name: s.data.name, udiseCode: /^\d{11}$/.test(s.data.udiseCode) ? s.data.udiseCode : "", affiliationNo: /^\d{6,10}$/.test(s.data.affiliationNo) ? s.data.affiliationNo : "", address: s.data.address, dpoContact: s.data.dpoContact,
+      bankAccountName: s.data.bankAccountName ?? "", bankName: s.data.bankName ?? "", bankBranch: s.data.bankBranch ?? "", bankAccountNo: s.data.bankAccountNo ?? "", bankIfsc: s.data.bankIfsc ?? "", upiId: s.data.upiId ?? "",
+      staffWardPercent: String(s.data.staffWardPercent ?? 35), autoFeeReminders: !!s.data.autoFeeReminders, feeReminderDays: String(s.data.feeReminderDays ?? 7) });
   }, [s.data]);
   if (!s.data) return <Skeleton className="h-80 rounded-2xl" />;
+  const pct = Number(f.staffWardPercent), days = Number(f.feeReminderDays);
+  const bad = f.bankAccountNo && !/^\d{9,18}$/.test(f.bankAccountNo) ? "The account number must have 9 to 18 digits" : f.bankIfsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(f.bankIfsc) ? "The IFSC must look like SBIN0001234"
+    : f.upiId && !/^[\w.-]{2,64}@[A-Za-z][\w.-]+$/.test(f.upiId) ? "The UPI ID must look like name@bank" : f.staffWardPercent === "" || pct > 100 ? "The staff concession must be 0 to 100%" : !(days >= 1 && days <= 60) ? "Reminder days must be 1 to 60" : "";
   return (
     <Card className="max-w-3xl p-6">
       {!s.data.identityComplete && <p className="mb-5 rounded-xl bg-warning-soft px-3 py-2 text-sm text-warning">Fill in the UDISE code, affiliation number and address. They are printed on certificates.</p>}
@@ -53,13 +58,31 @@ function SchoolProfile() {
         <Field label="Data protection contact" className="sm:col-span-2" hint="Who parents contact about their data (name, phone or email)"><Input value={f.dpoContact} onChange={(e) => setF({ ...f, dpoContact: e.target.value })} /></Field>
         <Field label="Time zone" hint="All dates and attendance use this zone"><Input value="Asia/Kolkata (IST, UTC+05:30)" disabled /></Field>
       </div>
-      <Button className="mt-6" loading={busy} onClick={() => run(async () => { await api.admin.saveSchool(f); await s.reload(); }, { title: "School profile saved" })}>Save changes</Button>
+      <h3 className="mt-8 font-display font-semibold">Bank account for fees</h3>
+      <p className="mt-1 text-sm text-muted">Parents see these details on their Fees page and pay into this account. Check every digit before saving.</p>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <Field label="Account holder name"><Input value={f.bankAccountName} maxLength={120} onChange={(e) => setF({ ...f, bankAccountName: e.target.value })} /></Field>
+        <Field label="Account number"><Input inputMode="numeric" autoComplete="off" value={f.bankAccountNo} onChange={(e) => setF({ ...f, bankAccountNo: e.target.value.replace(/\D/g, "").slice(0, 18) })} /></Field>
+        <Field label="Bank"><Input value={f.bankName} maxLength={80} onChange={(e) => setF({ ...f, bankName: e.target.value })} /></Field>
+        <Field label="Branch"><Input value={f.bankBranch} maxLength={80} onChange={(e) => setF({ ...f, bankBranch: e.target.value })} /></Field>
+        <Field label="IFSC"><Input value={f.bankIfsc} onChange={(e) => setF({ ...f, bankIfsc: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 11) })} /></Field>
+        <Field label="UPI ID"><Input value={f.upiId} maxLength={90} onChange={(e) => setF({ ...f, upiId: e.target.value.trim() })} placeholder="school@bank" /></Field>
+      </div>
+      <h3 className="mt-8 font-display font-semibold">Fee rules</h3>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <Field label="Concession for children of staff (%)"><Input inputMode="numeric" value={f.staffWardPercent} onChange={(e) => setF({ ...f, staffWardPercent: e.target.value.replace(/\D/g, "").slice(0, 3) })} /></Field>
+        <Field label="Repeat overdue message every (days)"><Input inputMode="numeric" value={f.feeReminderDays} onChange={(e) => setF({ ...f, feeReminderDays: e.target.value.replace(/\D/g, "").slice(0, 2) })} /></Field>
+        <div className="flex items-center gap-3 text-sm sm:col-span-2"><Switch checked={f.autoFeeReminders} onChange={(v) => setF({ ...f, autoFeeReminders: v })} label="Automatic overdue messages" /> <span>Message parents automatically when a fee is overdue <span className="text-muted">(in their login; SMS is not connected)</span></span></div>
+      </div>
+      {bad && <p className="mt-4 text-sm text-danger">{bad}</p>}
+      <Button className="mt-6" loading={busy} disabled={!!bad} onClick={() => run(async () => { await api.admin.saveSchool({ ...f, staffWardPercent: pct, feeReminderDays: days }); await s.reload(); }, { title: "School profile saved" })}>Save changes</Button>
     </Card>
   );
 }
 
-/** Lists the office keeps for its own use. Religion and caste are deliberately not collected. */
+/** Lists the office keeps; the same values appear in the forms, where "+ Add new" adds to them. Religion is not collected. */
 const LISTS: { type: string; label: string }[] = [
+  { type: "caste", label: "Castes" }, { type: "caste_category", label: "Caste categories" }, { type: "expense_category", label: "Expense categories" },
   { type: "city", label: "Towns & villages" }, { type: "taluka", label: "Talukas" }, { type: "district", label: "Districts" },
   { type: "bank", label: "Banks" }, { type: "holiday", label: "Holidays" }, { type: "leave_type", label: "Leave types" },
   { type: "previous_school", label: "Feeder schools" },

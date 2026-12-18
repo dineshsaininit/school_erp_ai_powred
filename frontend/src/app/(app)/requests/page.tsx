@@ -32,7 +32,7 @@ export default function RequestsPage() {
   if (reqs.error) return <ErrorState error={reqs.error} onRetry={reqs.reload} />;
   return (
     <>
-      <PageHeader title="Document requests" subtitle="Request, track, approve and issue certificates. Transfer certificates are never held for fees." />
+      <PageHeader title="Document requests" subtitle="Request, track, approve and issue certificates. A leaving certificate is given only after all fees are paid." />
       {(family || role === "STAFF") && (
         <Card className="mb-4">
           <CardHeader title="Request a document" icon={<FilePlus2 className="h-4 w-4" />} />

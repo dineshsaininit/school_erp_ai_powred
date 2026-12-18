@@ -171,6 +171,8 @@ export async function importAdmissionForms(db: Db, bundle: FormBundle, opts: Imp
     await tx.delete(T.familyMessages).where(bySchool(T.familyMessages));
     await tx.delete(T.aiDrafts).where(and(bySchool(T.aiDrafts), sql`${T.aiDrafts.payload} ? 'studentId'`));
     await tx.delete(T.documentRequests).where(bySchool(T.documentRequests));
+    await tx.delete(T.studentDocuments).where(bySchool(T.studentDocuments));
+    await tx.update(T.expenses).set({ studentId: null }).where(bySchool(T.expenses));
     await tx.delete(T.loans).where(bySchool(T.loans));
     await tx.delete(T.bookIssues).where(bySchool(T.bookIssues));
     await tx.update(T.books).set({ available: sql`${T.books.copies}` }).where(bySchool(T.books)); // no book is out on loan any more

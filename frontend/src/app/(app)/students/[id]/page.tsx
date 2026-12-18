@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { use, useState } from "react";
 import {
-  ArrowLeft, Baby, Cake, CalendarDays, ClipboardList, Droplet, FileText, Fingerprint, GraduationCap, Hash, IdCard, Mail, MapPin, MessageSquare, Pencil, Phone,
+  ArrowLeft, Baby, Cake, CalendarDays, ClipboardList, Droplet, FileText, Fingerprint, GraduationCap, Hash, IdCard, Mail, MapPin, MessageSquare, Pencil, Phone, Plus,
   Printer, School, ShieldX, UserRound,
 } from "lucide-react";
 import { api, photoUrl } from "@/lib/api";
@@ -12,8 +12,12 @@ import { ageFrom, cn, fmtDate, money } from "@/lib/utils";
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Skeleton, Tabs } from "@/components/ui";
 import { Bars, Legend, Ring, S, TrendLine } from "@/components/charts";
 import { FeeStatusBadge as StatusBadge, gradeOf } from "@/components/ui/domain";
+import type { FeeInvoice } from "@/lib/types";
+import { AddFeeModal, EditFeeModal, WardSwitch } from "@/components/office/fees";
+import { AadhaarButton, DocumentsTab, EditStudentModal, groupAadhaar, ParentModal, useAadhaar, type EditableParent } from "@/components/office/student";
+import { whatsappLink } from "@/lib/office";
 
-type Tab = "overview" | "guardians" | "academics" | "attendance" | "fees" | "history";
+type Tab = "overview" | "guardians" | "documents" | "academics" | "attendance" | "fees" | "history";
 
 export default function StudentProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const ay = useAcademicYear();
@@ -21,6 +25,12 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>("overview");
   const p = useApi(() => api.students.get(id), [id]);
+  const office = user?.role === "SCHOOL_ADMIN" || user?.role === "STAFF", bills = user?.role === "SCHOOL_ADMIN" || user?.role === "ACCOUNTANT";
+  const uid = useAadhaar(id);
+  const [editing, setEditing] = useState(false);
+  const [parent, setParent] = useState<EditableParent | null>(null);
+  const [fee, setFee] = useState<FeeInvoice | null>(null);
+  const [addFee, setAddFee] = useState(false);
   const own = user?.role === "PARENT" || user?.role === "STUDENT";
   if (own && !user?.linkedIds?.includes(id)) return <Card><EmptyState icon={<ShieldX className="h-6 w-6" />} title="Not available" description="You can only view records of students linked to your account." /></Card>;
   if (p.error) return <ErrorState error={p.error} onRetry={p.reload} />;
@@ -45,15 +55,15 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
           </div>
           {!own && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm"><MessageSquare className="h-4 w-4" /> Message guardian</Button>
+              {whatsappLink(s.primaryGuardian?.phone, "") && <a href={whatsappLink(s.primaryGuardian?.phone, `Dear Parent, regarding ${s.fullName} (${s.className}): `)} target="_blank" rel="noopener noreferrer"><Button variant="outline" size="sm"><MessageSquare className="h-4 w-4" /> WhatsApp parent</Button></a>}
               <Link href={`/documents?student=${s.id}&doc=id`}><Button variant="outline" size="sm"><IdCard className="h-4 w-4" /> ID card</Button></Link>
               <Link href={`/documents?student=${s.id}&doc=bonafide`}><Button variant="outline" size="sm"><Printer className="h-4 w-4" /> Certificate</Button></Link>
-              {user?.role === "SCHOOL_ADMIN" && <Button size="sm"><Pencil className="h-4 w-4" /> Edit</Button>}
+              {office && <Button size="sm" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" /> Edit</Button>}
             </div>
           )}
         </div>
         <Tabs className="px-4" value={tab} onChange={setTab} items={[
-          { value: "overview", label: "Overview" }, { value: "guardians", label: "Guardians", count: s.guardians.length },
+          { value: "overview", label: "Overview" }, { value: "guardians", label: "Guardians", count: s.guardians.length }, ...(office ? [{ value: "documents" as const, label: "Documents" }] : []),
           { value: "academics", label: "Academics" }, { value: "attendance", label: "Attendance" },
           { value: "fees", label: "Fees" }, { value: "history", label: "Enrollment history" },
         ]} />
@@ -63,15 +73,19 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
         {tab === "overview" && (
           <div className="grid gap-4 xl:grid-cols-3">
             <Card className="p-5">
-              <h3 className="font-display font-semibold">Personal details</h3>
+              <div className="flex items-center justify-between"><h3 className="font-display font-semibold">Personal details</h3>{office && (s.hasFullAadhaar || s.guardians.some((g) => g.guardian.hasFullAadhaar)) && <AadhaarButton a={uid} />}</div>
               <dl className="mt-4 space-y-3 text-sm">
                 {[
                   [Cake, "Date of birth", s.dateOfBirth ? `${fmtDate(s.dateOfBirth)} (${ageFrom(s.dateOfBirth)} yrs)` : "—"],
                   [UserRound, "Gender", s.gender === "M" ? "Male" : "Female"],
                   [Droplet, "Blood group", s.bloodGroup],
                   [Baby, "Place of birth", s.placeOfBirth],
+                  [UserRound, "Father's name", s.guardians.find((g) => g.relationship === "FATHER")?.guardian.fullName],
                   [UserRound, "Mother's name", s.motherName],
-                  [Fingerprint, "Aadhaar (last 4 digits)", s.aadhaarLast4 && `XXXX XXXX ${s.aadhaarLast4}`],
+                  [Hash, "General Register no. (GR)", s.grNumber ?? (office ? "Not entered" : undefined)],
+                  [Hash, "PEN (Govt)", s.penNumber ?? (office ? "Not entered" : undefined)],
+                  [IdCard, "Caste", [s.caste, s.casteCategory].filter(Boolean).join(" · ") || (office ? "Not entered" : undefined)],
+                  [Fingerprint, uid.full?.student ? "Aadhaar" : "Aadhaar (last 4 digits)", uid.full?.student ? groupAadhaar(uid.full.student) : s.aadhaarLast4 && `XXXX XXXX ${s.aadhaarLast4}`],
                   [MapPin, "Address", s.city !== "—" && !s.address.toLowerCase().includes(s.city.toLowerCase()) ? `${s.address}, ${s.city}` : s.address],
                   [School, "Previous school", s.previousSchool],
                   [GraduationCap, "Class at admission", s.admittedClass],
@@ -131,14 +145,18 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
                     <div className="mt-3 space-y-1.5 text-sm">
                       <p className="flex items-center gap-2"><Phone className="h-4 w-4 text-subtle" /> {g.guardian.phone ?? "—"}{g.guardian.altPhone && <span className="text-muted"> · {g.guardian.altPhone}</span>}</p>
                       <p className="flex items-center gap-2"><Mail className="h-4 w-4 text-subtle" /> {g.guardian.email ?? "—"}</p>
-                      {g.guardian.aadhaarLast4 && <p className="flex items-center gap-2"><Fingerprint className="h-4 w-4 text-subtle" /> Aadhaar XXXX XXXX {g.guardian.aadhaarLast4}</p>}
+                      {g.guardian.aadhaarLast4 && <p className="flex items-center gap-2"><Fingerprint className="h-4 w-4 text-subtle" /> Aadhaar {uid.full?.guardians[g.guardianId] ? groupAadhaar(uid.full.guardians[g.guardianId]!) : `XXXX XXXX ${g.guardian.aadhaarLast4}`}</p>}
                     </div>
+                    {office && <Button className="mt-3" size="sm" variant="outline" onClick={() => setParent({ id: g.guardianId, relationship: g.relationship, fullName: g.guardian.fullName, phone: g.guardian.phone, altPhone: g.guardian.altPhone, occupation: g.guardian.occupation, qualification: g.guardian.qualification })}><Pencil className="h-4 w-4" /> Edit</Button>}
                   </div>
                 </div>
               </Card>
             ))}
+            {office && <Card className="flex flex-wrap items-center gap-2 p-5"><Button variant="outline" onClick={() => setParent({ relationship: s.guardians.some((g) => g.relationship === "FATHER") ? "MOTHER" : "FATHER", fullName: "" })}><Plus className="h-4 w-4" /> Add parent</Button>{s.guardians.some((g) => g.guardian.hasFullAadhaar) && <AadhaarButton a={uid} />}</Card>}
           </div>
         )}
+
+        {tab === "documents" && office && <DocumentsTab studentId={s.id} onPhoto={p.reload} />}
 
         {tab === "academics" && (
           <div className="space-y-4">
@@ -179,12 +197,13 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
         {tab === "fees" && (
           <div className="grid gap-4 xl:grid-cols-3">
             <Card className="xl:col-span-2">
-              <CardHeader title="Installments" subtitle={ay ? `AY ${ay}` : undefined} />
+              <CardHeader title="Installments" subtitle={ay ? `AY ${ay}` : undefined} action={bills && <Button size="sm" onClick={() => setAddFee(true)}><Plus className="h-4 w-4" /> Add fee</Button>} />
+              {bills && <div className="px-5 pt-3"><WardSwitch studentId={s.id} on={!!s.isStaffWard} onDone={p.reload} /></div>}
               <div className="overflow-x-auto p-2"><table className="table-base">
-                <thead><tr><th>Installment</th><th>Due date</th><th>Amount</th><th>Concession</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead>
+                <thead><tr><th>Installment</th><th>Due date</th><th>Amount</th><th>Concession</th><th>Paid</th><th>Balance</th><th>Status</th>{bills && <th />}</tr></thead>
                 <tbody>{s.invoices.map((i) => (
                   <tr key={i.id}><td className="font-medium">{i.installment}</td><td>{fmtDate(i.dueDate)}</td><td className="tabular-nums">{money(i.amount)}</td><td className="tabular-nums text-success">{i.concession ? `−${money(i.concession)}` : "—"}</td><td className="tabular-nums">{money(i.paid)}</td>
-                    <td className="font-semibold tabular-nums">{money(i.amount - i.concession - i.paid)}</td><td><StatusBadge s={i.status} /></td></tr>
+                    <td className="font-semibold tabular-nums">{money(i.amount - i.concession - i.paid)}</td><td><StatusBadge s={i.status} /></td>{bills && <td><Button size="sm" variant="ghost" onClick={() => setFee(i)}>Edit</Button></td>}</tr>
                 ))}</tbody>
               </table></div>
             </Card>
@@ -220,6 +239,10 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
           </Card>
         )}
       </div>
+      {office && <EditStudentModal s={s} open={editing} onClose={() => setEditing(false)} onDone={() => { uid.hide(); p.reload(); }} />}
+      <ParentModal studentId={s.id} parent={parent} onClose={() => setParent(null)} onDone={() => { uid.hide(); p.reload(); }} />
+      <EditFeeModal fee={fee} onClose={() => setFee(null)} onDone={() => { setFee(null); p.reload(); }} />
+      {bills && <AddFeeModal open={addFee} student={{ id: s.id, name: s.fullName, className: s.className, isStaffWard: s.isStaffWard }} onClose={() => setAddFee(false)} onDone={() => { setAddFee(false); p.reload(); }} />}
     </>
   );
 }

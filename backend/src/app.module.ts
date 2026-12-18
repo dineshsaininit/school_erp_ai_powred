@@ -15,6 +15,9 @@ import { APP_CONFIG, AuthService } from "./modules/auth/auth.service";
 import { EngagementController } from "./modules/engagement/engagement.controller";
 import { ExamsController } from "./modules/exams/exams.controller";
 import { FeesController } from "./modules/fees/fees.controller";
+import { FeeRemindersService } from "./modules/fees/fee-reminders.service";
+import { FinanceController } from "./modules/finance/finance.controller";
+import { RecordsController } from "./modules/students/records.controller";
 import { HomeworkController } from "./modules/homework/homework.controller";
 import { OperationsController } from "./modules/operations/operations.controller";
 import { StaffController } from "./modules/staff/staff.controller";
@@ -42,7 +45,7 @@ export class AppModule {
     return {
       module: AppModule,
       controllers: [
-        AuthController, AcademicsController, StudentsController, StaffController, AttendanceController, FeesController,
+        AuthController, AcademicsController, StudentsController, StaffController, AttendanceController, FeesController, FinanceController, RecordsController,
         ExamsController, TimetableController, HomeworkController, EngagementController, OperationsController, UsersController,
         HpcController, DocumentsController, LibraryController, SettingsController,
         AiController, AiTeacherController, AiOfficeController, AiInsightController,
@@ -52,7 +55,7 @@ export class AppModule {
         { provide: APP_CONFIG, useValue: config },
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: ApiExceptionFilter },
-        AuthService, AuditService, ScopeService, LookupsService, CountersService, StudentsService,
+        AuthService, AuditService, ScopeService, LookupsService, CountersService, StudentsService, FeeRemindersService,
         AiService, AiDataService, AiAlertsService,
       ],
     };

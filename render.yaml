@@ -17,6 +17,9 @@ services:
         value: production
       - key: DATABASE_URL
         sync: false
+      # Encrypts full Aadhaar numbers. At least 32 random characters. Keep a copy somewhere safe: without it the saved numbers cannot be read.
+      - key: AADHAAR_KEY
+        sync: false
       # AI assistant: paste a key in the Render dashboard to switch it on. Empty = templates only.
       - key: ANTHROPIC_API_KEY
         sync: false

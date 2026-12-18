@@ -3,7 +3,7 @@
 import * as D from "../mock/data";
 import type { HomeworkFile, HomeworkUpload } from "../types";
 import type {
-  AdmissionApplication, AdmissionStage, ApprovalRequest, AttendanceMark, BillInput, BillResult, CalendarEvent, Enrollment, Exam, FeeComponent, FeeInvoice, Guardian,
+  AdmissionApplication, AdmissionStage, ApprovalRequest, AttendanceMark, BillInput, BillResult, CalendarEvent, Enrollment, Exam, FeeComponent, FeeInvoice, FeeReceipt, Guardian,
   GuardianRelationship, Homework, Notice, Paged, Payment, Role, SchoolProfile, SessionUser, Staff, StaffCreateInput, Student, UserAccount, UserCreateInput, ExamCreateInput, UserPatch, TwoStepSetup, BulkParentsResult,
 } from "../types";
 
@@ -235,7 +235,7 @@ export const mockApi = {
         return { grade: g.name.replace("Class ", ""), billed: gi.reduce((a, i) => a + i.amount - i.concession, 0), collected: gi.reduce((a, i) => a + i.paid, 0) };
       });
       const today = D.payments.filter((p) => p.date === D.TODAY).reduce((a, p) => a + p.amount, 0) || 48500;
-      return wait({ billed, collected, overdue, concessions, today, months, modes, byGrade, defaulters: new Set(inv.filter((i) => i.status === "OVERDUE").map((i) => i.studentId)).size });
+      return wait({ billed, collected, overdue, concessions, today, months, modes, byGrade, defaulters: new Set(inv.filter((i) => i.status === "OVERDUE").map((i) => i.studentId)).size, pastDues: 0, year: D.academicYears.find((y) => y.isCurrent)?.label ?? "" });
     },
     async invoices(p: { status?: FeeInvoice["status"]; q?: string; page?: number; pageSize?: number } = {}) {
       let rows = D.feeInvoices.map((i) => { const s = studentById.get(i.studentId)!; const e = enrollmentOf(s.id); return { ...i, studentName: s.fullName, admissionNumber: s.admissionNumber, className: e ? sectionLabel(e.sectionId) : "—", balance: i.amount - i.concession - i.paid }; });
@@ -257,6 +257,29 @@ export const mockApi = {
       const p: Payment = { id: `pay-n${D.payments.length + 1}`, receiptNo: `RCPT/26/${String(D.payments.length + 1).padStart(5, "0")}`, studentId: inv.studentId, invoiceId: inv.id, amount: input.amount, mode: input.mode, date: D.TODAY, collectedBy: "Admin Office" };
       D.payments.unshift(p);
       return wait(p, 700);
+    },
+    async receipt(paymentId: string): Promise<FeeReceipt> {
+      const p = D.payments.find((x) => x.id === paymentId);
+      if (!p) throw new Error("Receipt not found");
+      const inv = D.feeInvoices.find((i) => i.id === p.invoiceId)!;
+      const s = studentById.get(p.studentId)!;
+      const e = enrollmentOf(s.id);
+      const link = D.links.find((l) => l.studentId === s.id && l.isPrimary) ?? D.links.find((l) => l.studentId === s.id);
+      const g = link ? guardianById.get(link.guardianId) : undefined;
+      const onInv = D.payments.filter((x) => x.invoiceId === inv.id).sort((a, b) => a.date.localeCompare(b.date));
+      const idx = onInv.findIndex((x) => x.id === p.id);
+      const later = onInv.slice(idx + 1).reduce((a, x) => a + x.amount, 0);
+      const net = inv.amount - inv.concession;
+      const paidAfter = inv.paid - later;
+      return wait({
+        ...p, time: `${p.date}T10:30:00+05:30`, studentName: s.fullName, admissionNumber: s.admissionNumber, className: e ? sectionLabel(e.sectionId) : "—",
+        rollNumber: e?.rollNumber ?? null, academicYear: D.academicYears.find((y) => y.id === e?.academicYearId)?.label ?? "",
+        guardian: g && link ? { name: g.fullName, relationship: link.relationship, phone: g.phone ?? "" } : null,
+        invoice: { installment: inv.installment, dueDate: inv.dueDate, amount: inv.amount, concession: inv.concession, net, note: inv.note ?? "" },
+        paidBefore: Math.max(0, paidAfter - p.amount), paidOutside: Math.max(0, inv.paid - onInv.reduce((a, x) => a + x.amount, 0)),
+        balanceAfter: Math.max(0, net - paidAfter),
+        earlier: onInv.slice(0, Math.max(0, idx)).map((x) => ({ receiptNo: x.receiptNo, date: x.date, amount: x.amount })),
+      });
     },
   },
 
@@ -382,7 +405,7 @@ export const mockApi = {
     createSection: async (sct: { gradeId: string; name: string; room?: string; capacity?: number }) => wait({ ...sct, id: "sec-new" }, 300),
     createSubject: async (sub: { academicYearId: string; code: string; name: string; kind?: "CORE" | "LANGUAGE" | "ELECTIVE" | "ACTIVITY" }) => wait({ ...sub, id: "sub-new" }, 300),
     school: async (): Promise<SchoolProfile> => wait({ name: "Aasiom", code: "AASIOM", udiseCode: "", affiliationNo: "", address: "", dpoContact: "", identityComplete: false }),
-    saveSchool: async (p: { udiseCode: string; affiliationNo: string; address: string; dpoContact?: string }) => wait({ name: "Aasiom", code: "AASIOM", ...p, dpoContact: p.dpoContact ?? "", identityComplete: true } as SchoolProfile, 300),
+    saveSchool: async (p: Partial<Omit<SchoolProfile, "code" | "identityComplete">>) => wait({ name: "Aasiom", code: "AASIOM", ...p, dpoContact: p.dpoContact ?? "", identityComplete: true } as SchoolProfile, 300),
     masters: async (_type: string): Promise<{ id: string; value: string }[]> => wait([]),
     roles: async (): Promise<{ permissions: string[]; roles: Record<string, string[]> }> => wait({ permissions: [], roles: {} }),
     addMaster: async (_type: string, value: string) => wait({ id: `m-${value}`, value }, 200),

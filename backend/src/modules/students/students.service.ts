@@ -19,17 +19,20 @@ type StudentRec = typeof students.$inferSelect;
 type EnrollmentRec = typeof enrollments.$inferSelect;
 type Relationship = (typeof studentGuardians.$inferSelect)["relationship"];
 
+type StudentExtra = Partial<Pick<StudentRec, "caste" | "casteCategory" | "previousSchool" | "grNumber" | "penNumber" | "isStaffWard">>;
+
 export interface StudentFilter { q?: string; gradeId?: string; sectionId?: string; status?: "ACTIVE" | "INACTIVE"; page?: number; pageSize?: number }
 
-/** Student fields as the frontend expects them. Category/religion are not stored (SRS 3.3). */
+/** Student fields as the frontend expects them. Religion is not stored; the encrypted Aadhaar never leaves here. */
 export const studentOut = (s: StudentRec) => ({
   id: s.id, fullName: s.fullName, admissionNumber: s.admissionNumber, dateOfBirth: s.dateOfBirth ?? "", status: s.status,
-  gender: s.gender, bloodGroup: s.bloodGroup ?? "—", category: "—", religion: "—", address: s.address ?? "—", city: s.city ?? "—",
+  gender: s.gender, bloodGroup: s.bloodGroup ?? "—", category: s.casteCategory ?? "—", religion: "—", address: s.address ?? "—", city: s.city ?? "—",
   admissionDate: s.admissionDate,
   ...compact({
     placeOfBirth: s.placeOfBirth, previousSchool: s.previousSchool, motherName: s.motherName, aadhaarLast4: s.aadhaarLast4,
-    admittedClass: s.admittedClass, formNumber: s.formNumber,
+    admittedClass: s.admittedClass, formNumber: s.formNumber, caste: s.caste, casteCategory: s.casteCategory, grNumber: s.grNumber, penNumber: s.penNumber,
   }),
+  isStaffWard: s.isStaffWard, hasFullAadhaar: !!s.aadhaarEnc,
 });
 /** Roles that see office-only fields (where a record came from, notes to check against the paper form). */
 const OFFICE_ROLES: RequestCtx["role"][] = ["SCHOOL_ADMIN", "PRINCIPAL", "STAFF", "ACCOUNTANT", "TEACHER"];
@@ -254,7 +257,7 @@ export class StudentsService {
     return {
       ...base,
       ...(rec ? compact(rec) : {}),
-      guardians: gs.map(({ link, guardian }) => ({ ...clean(link), guardian: compact(clean(guardian)), hasPhoto: guardianPics.has(guardian.id) })),
+      guardians: gs.map(({ link, guardian }) => ({ ...clean(link), guardian: { ...compact(clean(guardian)), hasFullAadhaar: !!guardian.aadhaarEnc }, hasPhoto: guardianPics.has(guardian.id) })),
       enrollments: ens.map((e) => ({ ...enrollmentOut(e), label: lk.label(e.sectionId), year: yearLabel.get(e.academicYearId) ?? "" })),
       invoices: inv.map((i) => invoiceOut(i)),
       payments: pays.map(paymentOut),
@@ -284,7 +287,7 @@ export class StudentsService {
   }
 
   /** Admission: student + guardian + link + enrollment in one transaction. */
-  async create(ctx: RequestCtx, input: { fullName: string; admissionNumber: string; dateOfBirth?: string; gender: "M" | "F"; sectionId: string; guardianName: string; guardianPhone: string; relationship: Relationship }) {
+  async create(ctx: RequestCtx, input: { fullName: string; admissionNumber: string; dateOfBirth?: string; gender: "M" | "F"; sectionId: string; guardianName: string; guardianPhone: string; relationship: Relationship } & StudentExtra) {
     const [sec] = await this.db.select().from(sections).where(and(eq(sections.id, input.sectionId), eq(sections.schoolId, ctx.schoolId)));
     if (!sec || sec.status !== "ACTIVE") throw badRequest("Choose an active section");
     const [year] = await this.db.select().from(academicYears).where(eq(academicYears.id, sec.academicYearId));
@@ -299,6 +302,8 @@ export class StudentsService {
       await tx.insert(students).values({
         id: studentId, schoolId: ctx.schoolId, fullName: input.fullName, admissionNumber: input.admissionNumber,
         dateOfBirth: input.dateOfBirth || null, gender: input.gender, admissionDate: today, status: "ACTIVE",
+        caste: input.caste || null, casteCategory: input.casteCategory || null, previousSchool: input.previousSchool || null,
+        grNumber: input.grNumber || null, penNumber: input.penNumber || null, isStaffWard: !!input.isStaffWard,
       });
       const guardianId = newId("gu");
       await tx.insert(guardians).values({ id: guardianId, schoolId: ctx.schoolId, fullName: input.guardianName, phone: input.guardianPhone });
@@ -358,9 +363,12 @@ export class StudentsService {
   }
 
   async update(ctx: RequestCtx, id: string, patch: Partial<Pick<StudentRec, "fullName" | "dateOfBirth" | "gender" | "bloodGroup" | "address" | "city" | "status"
-    | "placeOfBirth" | "previousSchool" | "motherName" | "aadhaarLast4" | "remarks">>) {
+    | "placeOfBirth" | "motherName" | "aadhaarLast4" | "remarks">> & StudentExtra) {
     await this.db.transaction(async (tx) => {
-      const [s] = await tx.update(students).set(patch).where(and(eq(students.id, id), eq(students.schoolId, ctx.schoolId))).returning({ id: students.id });
+      // A new "last 4" that differs from the stored full number would contradict it: the full number must be re-entered.
+      const set = patch.aadhaarLast4 !== undefined
+        ? { ...patch, aadhaarEnc: sql`case when ${students.aadhaarLast4} is not distinct from ${patch.aadhaarLast4}::text then ${students.aadhaarEnc} end` } : patch;
+      const [s] = await tx.update(students).set(set).where(and(eq(students.id, id), eq(students.schoolId, ctx.schoolId))).returning({ id: students.id });
       if (!s) throw notFound("Student");
       await this.audit.record(tx, ctx, patch.status === "INACTIVE" ? "ARCHIVE" : "UPDATE", "student", id, `Updated student ${id} (${Object.keys(patch).join(", ")})`);
     });
@@ -409,6 +417,7 @@ export function invoiceStatus(i: Pick<typeof feeInvoices.$inferSelect, "amount" 
 }
 export const invoiceOut = (i: typeof feeInvoices.$inferSelect, today = todayIn()) => ({
   id: i.id, studentId: i.studentId, installment: i.installment, dueDate: i.dueDate, amount: i.amount, concession: i.concession, paid: i.paid, status: invoiceStatus(i, today),
+  ...(i.note ? { note: i.note } : {}),
 });
 export const paymentOut = (p: typeof payments.$inferSelect) => ({
   id: p.id, receiptNo: p.receiptNo, studentId: p.studentId, invoiceId: p.invoiceId, amount: p.amount, mode: p.mode, date: p.date, collectedBy: p.collectedBy,

@@ -51,3 +51,38 @@ export function downloadCsv(filename: string, rows: Record<string, unknown>[]) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+const upTo99 = (n: number) => (n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]}${n % 10 ? " " + ONES[n % 10] : ""}`);
+const upTo999 = (n: number) => [n >= 100 ? `${ONES[Math.floor(n / 100)]} Hundred` : "", upTo99(n % 100)].filter(Boolean).join(" ");
+/** A whole number in words, Indian style: 2008 → "Two Thousand Eight". */
+export function numberInWords(v: number): string {
+  let n = Math.round(Math.abs(v));
+  if (n === 0) return "Zero";
+  const parts: string[] = [];
+  const crore = Math.floor(n / 1e7); n %= 1e7;
+  const lakh = Math.floor(n / 1e5); n %= 1e5;
+  const thousand = Math.floor(n / 1e3); n %= 1e3;
+  if (crore) parts.push(`${crore >= 100 ? upTo999(crore) : upTo99(crore)} Crore`);
+  if (lakh) parts.push(`${upTo99(lakh)} Lakh`);
+  if (thousand) parts.push(`${upTo99(thousand)} Thousand`);
+  if (n) parts.push(upTo999(n));
+  return parts.join(" ");
+}
+const ORD: Record<string, string> = { One: "First", Two: "Second", Three: "Third", Five: "Fifth", Eight: "Eighth", Nine: "Ninth", Twelve: "Twelfth", Twenty: "Twentieth", Thirty: "Thirtieth" };
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** "2008-03-27" → "Twenty Seventh March Two Thousand Eight" (as written on leaving certificates). */
+export function dateInWords(iso?: string): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return "";
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const w = numberInWords(d).split(" ");
+  const last = w.pop()!;
+  w.push(ORD[last] ?? (last.endsWith("y") ? last.slice(0, -1) + "ieth" : last + "th"));
+  return `${w.join(" ")} ${MONTHS[m - 1]} ${numberInWords(y)}`;
+}
+/** Western digits → Devanagari digits (२०२६), for Marathi documents. */
+export const marathiDigits = (s: string | number) => String(s).replace(/\d/g, (c) => "०१२३४५६७८९"[Number(c)]);
+
+/** Rupees in words, Indian style: 125500 → "Rupees One Lakh Twenty Five Thousand Five Hundred Only". */
+export const amountInWords = (rupees: number) => `Rupees ${numberInWords(rupees)} Only`;

@@ -5,6 +5,8 @@
  *   npm run db:reset     drop everything, migrate and seed again
  *   npm run db:import-forms -- <dir> --replace-all-students|--add-new-students [--rotate-demo-passwords]
  *                        load the transcribed admission forms (replace all, or add new ones; see import-forms.ts)
+ *   npm run db:import-fees -- <plan.json> [--apply]   load fee registers (dry run unless --apply; see import-fees.ts)
+ *   npm run db:import-form-ids -- <plan.json> [--apply]   caste and full Aadhaar from the forms (see import-form-ids.ts)
  *   npm run db:backup [-- --out <file>]   save the whole database to a .backup.gz file
  *   npm run db:restore -- <file>          load a backup into a new, empty database
  */
@@ -13,13 +15,15 @@ import { sql } from "drizzle-orm";
 import { loadConfig } from "../config";
 import { openDatabase } from "./db";
 import { runImportCli } from "./import-forms";
+import { runImportFeesCli } from "./import-fees";
+import { runImportFormIdsCli } from "./import-form-ids";
 import { backupDatabase, defaultBackupFile, restoreDatabase } from "./backup";
 import { seed } from "./seed/seed";
 
 async function main() {
   const cmd = process.argv[2];
   const config = loadConfig();
-  if (!["migrate", "seed", "reset", "import-forms", "backup", "restore"].includes(cmd)) throw new Error("usage: cli.ts migrate|seed|reset|import-forms|backup|restore");
+  if (!["migrate", "seed", "reset", "import-forms", "import-fees", "import-form-ids", "backup", "restore"].includes(cmd)) throw new Error("usage: cli.ts migrate|seed|reset|import-forms|import-fees|import-form-ids|backup|restore");
   if (cmd === "reset" && config.nodeEnv === "production") throw new Error("Refusing to reset a production database");
 
   if (cmd === "reset" && config.databaseUrl.startsWith("pglite:") && config.databaseUrl !== "pglite:memory") {
@@ -52,6 +56,8 @@ async function main() {
       return;
     }
     if (cmd === "import-forms") await runImportCli(handle.db, process.argv.slice(3));
+    if (cmd === "import-fees") await runImportFeesCli(handle.db, process.argv.slice(3));
+    if (cmd === "import-form-ids") await runImportFormIdsCli(handle.db, process.argv.slice(3), config.aadhaarKey);
     if (cmd === "seed" || cmd === "reset") {
       const password = process.env.SEED_DEMO_PASSWORD || "Aasiom@2026";
       const t = Date.now();

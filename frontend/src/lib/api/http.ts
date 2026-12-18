@@ -77,6 +77,7 @@ export const httpApi: Api = {
     payments: (p) => get("/fees/payments", p),                                                           // ✔
     components: () => get("/fees/components"),                                                           // ✔
     collect: (input) => post("/fees/payments", input),                                                   // ✔
+    receipt: (paymentId) => get(`/fees/payments/${encodeURIComponent(paymentId)}/receipt`),             // ✔
   },
   exams: {
     list: () => get("/exams"),                                                                           // ✔

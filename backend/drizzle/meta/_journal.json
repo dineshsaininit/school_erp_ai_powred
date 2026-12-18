@@ -57,6 +57,20 @@
       "when": 1797510000000,
       "tag": "0007_two_step_phone_login",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797520000000,
+      "tag": "0008_fee_invoice_year",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797530000000,
+      "tag": "0009_client_guidelines",
+      "breakpoints": true
     }
   ]
 }

@@ -26,6 +26,12 @@ const Profile = z.object({
   affiliationNo: z.string().trim().regex(/^(\d{6,10})?$/, "Affiliation number must be 6-10 digits").optional(),
   address: z.string().trim().max(300).refine((v) => !v || v.length >= 10, "Address is too short").optional(),
   dpoContact: z.string().trim().max(200).optional(),
+  bankAccountName: z.string().trim().max(120).optional(), bankName: z.string().trim().max(80).optional(), bankBranch: z.string().trim().max(80).optional(),
+  bankAccountNo: z.string().trim().regex(/^(\d{9,18})?$/, "Account number must be 9 to 18 digits").optional(),
+  bankIfsc: z.string().trim().toUpperCase().regex(/^([A-Z]{4}0[A-Z0-9]{6})?$/, "IFSC must look like SBIN0001234").optional(),
+  upiId: z.string().trim().regex(/^([\w.-]{2,64}@[A-Za-z][\w.-]{1,30})?$/, "UPI ID must look like name@bank").optional(),
+  staffWardPercent: z.number().int().min(0).max(100).optional(),
+  autoFeeReminders: z.boolean().optional(), feeReminderDays: z.number().int().min(1).max(60).optional(),
 }).strict();
 const Master = z.object({ value: z.string().trim().min(1).max(80) }).strict();
 const TYPE = z.string().regex(/^[a-z_]{2,30}$/);
@@ -50,7 +56,9 @@ export class SettingsController {
       this.db.select().from(schoolProfile).where(eq(schoolProfile.schoolId, ctx.schoolId)),
     ]);
     const complete = !!p && !isPlaceholder(p.udiseCode) && !isPlaceholder(p.affiliationNo) && !isPlaceholder(p.address);
-    return { name: s.name, code: s.code, udiseCode: p?.udiseCode ?? "", affiliationNo: p?.affiliationNo ?? "", address: p?.address ?? "", dpoContact: p?.dpoContact ?? "", identityComplete: complete };
+    return { name: s.name, code: s.code, udiseCode: p?.udiseCode ?? "", affiliationNo: p?.affiliationNo ?? "", address: p?.address ?? "", dpoContact: p?.dpoContact ?? "", identityComplete: complete,
+      bankAccountName: p?.bankAccountName ?? "", bankName: p?.bankName ?? "", bankBranch: p?.bankBranch ?? "", bankAccountNo: p?.bankAccountNo ?? "", bankIfsc: p?.bankIfsc ?? "", upiId: p?.upiId ?? "",
+      staffWardPercent: p?.staffWardPercent ?? 35, autoFeeReminders: p?.autoFeeReminders ?? false, feeReminderDays: p?.feeReminderDays ?? 7 };
   }
 
   @RequirePermission("settings:write")
@@ -68,7 +76,7 @@ export class SettingsController {
     return this.school(ctx);
   }
 
-  @RequirePermission("settings:read")
+  @RequirePermission("masters:read")
   @Get("settings/masters/:type")
   async masters(@Ctx() ctx: RequestCtx, @Param("type") type: string) {
     const rows = await this.db.select().from(masterDataValues).where(and(eq(masterDataValues.schoolId, ctx.schoolId), eq(masterDataValues.type, type))).orderBy(asc(masterDataValues.value));

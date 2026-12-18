@@ -12,7 +12,8 @@ import { DB, type Db } from "../../database/db";
 import { academicYears, attendanceEntries, enrollments, staffAttendance, students } from "../../database/schema";
 import { StudentsService } from "../students/students.service";
 
-const zMark = z.enum(["P", "A", "L", "H"]);
+/** Half day is no longer offered (client guidelines); old half-day entries still count in past reports. */
+const zMark = z.enum(["P", "A", "L"]);
 const RosterQuery = z.object({ date: zDate });
 const SaveBody = z.object({ date: zDate, marks: z.record(z.string().min(1).max(80), zMark) }).strict();
 
@@ -44,7 +45,7 @@ export class AttendanceController {
     const rates = await this.students.attendanceCounts(ctx.schoolId, roster.map((r) => r.studentId));
     const markOf = new Map(saved.map((s) => [s.studentId, s.mark]));
     return {
-      rows: roster.map((r) => ({ ...r, mark: markOf.get(r.studentId) ?? "P", rate: rates.get(r.studentId) ?? 100, marked: rates.has(r.studentId) })),
+      rows: roster.map((r) => ({ ...r, mark: markOf.get(r.studentId) === "H" ? "P" : markOf.get(r.studentId) ?? "P", rate: rates.get(r.studentId) ?? 100, marked: rates.has(r.studentId) })),
       saved: saved.length > 0,
     };
   }

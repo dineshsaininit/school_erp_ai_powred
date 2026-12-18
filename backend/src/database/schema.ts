@@ -7,8 +7,9 @@
  * - Primary keys are text so the synthetic seed can keep the identifiers the
  *   frontend already references (e.g. "ex-2", "sec-12-A"). New rows get a
  *   prefixed random id (see common/ids.ts).
- * - Caste/category and religion are intentionally NOT stored (SRS 3.3: no
- *   storage of caste/religion until a legal basis is confirmed).
+ * - Caste and category are stored because the school prints them on statutory
+ *   certificates (client guidelines, 18 Dec 2026). Religion is NOT stored.
+ * - Full Aadhaar numbers are stored only encrypted (common/aadhaar.ts).
  */
 import { sql } from "drizzle-orm";
 import {
@@ -231,11 +232,20 @@ export const students = pgTable("students", {
   address: text("address"),
   city: text("city"),
   admissionDate: date("admission_date", { mode: "string" }).notNull(),
-  /** From the paper admission form. Religion/caste are never stored (SRS 3.3); Aadhaar only as its last 4 digits. */
+  /** From the paper admission form. aadhaarLast4 is what screens show; the full number is in aadhaarEnc, encrypted. */
   placeOfBirth: text("place_of_birth"),
   previousSchool: text("previous_school"),
   motherName: text("mother_name"),
   aadhaarLast4: text("aadhaar_last4"),
+  aadhaarEnc: text("aadhaar_enc"),
+  caste: text("caste"),
+  casteCategory: text("caste_category"),
+  /** General Register number, given by the school. */
+  grNumber: text("gr_number"),
+  /** Permanent Education Number, given by the government (UDISE+). */
+  penNumber: text("pen_number"),
+  /** Child of a teacher / staff member: gets the school's staff concession when billed. */
+  isStaffWard: boolean("is_staff_ward").notNull().default(false),
   admittedClass: text("admitted_class"),
   formNumber: text("form_number"),
   /** Where the record came from (e.g. "Class 3 forms, page 61"); office use only. */
@@ -249,6 +259,8 @@ export const students = pgTable("students", {
   uniqueIndex("students_admission_number_uq").on(t.schoolId, sql`lower(${t.admissionNumber})`),
   check("students_name_len", sql`char_length(${t.fullName}) between 1 and 150`),
   check("students_admission_number_pattern", sql`${t.admissionNumber} ~ '^[A-Za-z0-9/_-]{1,40}$'`),
+  uniqueIndex("students_gr_uq").on(t.schoolId, sql`lower(${t.grNumber})`).where(sql`${t.grNumber} is not null`),
+  uniqueIndex("students_pen_uq").on(t.schoolId, t.penNumber).where(sql`${t.penNumber} is not null`),
   check("students_aadhaar_last4", sql`${t.aadhaarLast4} is null or ${t.aadhaarLast4} ~ '^[0-9]{4}$'`),
 ]);
 
@@ -262,6 +274,7 @@ export const guardians = pgTable("guardians", {
   occupation: text("occupation"),
   qualification: text("qualification"),
   aadhaarLast4: text("aadhaar_last4"),
+  aadhaarEnc: text("aadhaar_enc"),
   status: lifecycle("status").notNull().default("ACTIVE"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -447,10 +460,15 @@ export const feeInvoices = pgTable("fee_invoices", {
   concession: integer("concession").notNull().default(0),
   paid: integer("paid").notNull().default(0),
   status: invoiceStatus("status").notNull(),
+  /** Academic year the fee is for (null on very old rows = the current year). */
+  academicYearId: text("academic_year_id").references(() => academicYears.id, { onDelete: "restrict" }),
+  /** Short office note, e.g. "From 2025-26 fee sheet; teacher's ward discount ₹9,100". */
+  note: text("note"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
   index("fee_invoices_student_idx").on(t.studentId),
+  index("fee_invoices_year_idx").on(t.schoolId, t.academicYearId),
   check("fee_invoices_amounts", sql`${t.amount} >= 0 and ${t.concession} between 0 and ${t.amount} and ${t.paid} between 0 and ${t.amount} - ${t.concession}`),
 ]);
 
@@ -662,6 +680,17 @@ export const schoolProfile = pgTable("school_profile", {
   affiliationNo: text("affiliation_no").notNull().default("XXXXXXX"),
   address: text("address").notNull().default(""),
   dpoContact: text("dpo_contact").notNull().default(""),
+  bankAccountName: text("bank_account_name").notNull().default(""),
+  bankName: text("bank_name").notNull().default(""),
+  bankBranch: text("bank_branch").notNull().default(""),
+  bankAccountNo: text("bank_account_no").notNull().default(""),
+  bankIfsc: text("bank_ifsc").notNull().default(""),
+  upiId: text("upi_id").notNull().default(""),
+  /** Concession for children of staff, % of the fee. */
+  staffWardPercent: integer("staff_ward_percent").notNull().default(35),
+  /** Message parents by themselves when fees are overdue, at most once every feeReminderDays days. */
+  autoFeeReminders: boolean("auto_fee_reminders").notNull().default(false),
+  feeReminderDays: integer("fee_reminder_days").notNull().default(7),
   updatedAt: updatedAt(),
 });
 
@@ -733,6 +762,33 @@ export const documentRequests = pgTable("document_requests", {
   issueNumber: text("issue_number"), issuedAt: timestamp("issued_at", { withTimezone: true }), issuedBy: text("issued_by"),
   revokedReason: text("revoked_reason"), createdAt: createdAt(),
 });
+
+/** Papers the family gave at admission: a scanned file, or just "original seen". Kind OTHER = an extra document the office named. */
+export const studentDocuments = pgTable("student_documents", {
+  id: text("id").primaryKey(), schoolId: sid(),
+  studentId: text("student_id").notNull().references(() => students.id, { onDelete: "restrict" }),
+  kind: text("kind").notNull(), label: text("label").notNull(), originalSeen: boolean("original_seen").notNull().default(false),
+  fileName: text("file_name"), mimeType: text("mime_type"), size: integer("size"), data: bytea("data"),
+  addedBy: text("added_by").notNull(), createdAt: createdAt(),
+}, (t) => [index("student_documents_student_idx").on(t.studentId), uniqueIndex("student_documents_kind_uq").on(t.studentId, t.kind).where(sql`${t.kind} <> 'OTHER'`)]);
+
+/** School expense register. An entry is never edited away: a mistake is cancelled with a reason. */
+export const expenses = pgTable("expenses", {
+  id: text("id").primaryKey(), schoolId: sid(), date: date("date", { mode: "string" }).notNull(),
+  category: text("category").notNull(), description: text("description").notNull().default(""), quantity: integer("quantity"),
+  amount: integer("amount").notNull(), mode: paymentMode("mode").notNull(), reference: text("reference"), paidTo: text("paid_to"),
+  /** For books / notebooks given to one student. */
+  studentId: text("student_id").references(() => students.id, { onDelete: "restrict" }),
+  voidReason: text("void_reason"), addedBy: text("added_by").notNull(), createdAt: createdAt(),
+}, (t) => [index("expenses_school_date_idx").on(t.schoolId, t.date)]);
+
+/** One row per staff member per month; paidOn null = still to be paid. Records payments, does not move money. */
+export const salaryPayments = pgTable("salary_payments", {
+  id: text("id").primaryKey(), schoolId: sid(),
+  staffId: text("staff_id").notNull().references(() => staff.id, { onDelete: "restrict" }),
+  month: text("month").notNull(), gross: integer("gross").notNull(), allowances: integer("allowances").notNull().default(0), deductions: integer("deductions").notNull().default(0),
+  note: text("note"), paidOn: date("paid_on", { mode: "string" }), mode: paymentMode("mode"), reference: text("reference"), paidBy: text("paid_by"), createdAt: createdAt(),
+}, (t) => [uniqueIndex("salary_staff_month_uq").on(t.staffId, t.month), index("salary_school_month_idx").on(t.schoolId, t.month)]);
 
 export const bookCopies = pgTable("book_copies", {
   id: text("id").primaryKey(), schoolId: sid(),

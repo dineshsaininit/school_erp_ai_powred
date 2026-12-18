@@ -2,11 +2,19 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Fonts are kept in the project (both under the SIL Open Font License), so a build never depends on Google Fonts. */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("./fonts/inter-latin-ext.woff2") format("woff2"); unicode-range: u+0100-02ba,u+02bd-02c5,u+02c7-02cc,u+02ce-02d7,u+02dd-02ff,u+0304,u+0308,u+0329,u+1d00-1dbf,u+1e00-1e9f,u+1ef2-1eff,u+2020,u+20a0-20ab,u+20ad-20c4,u+2113,u+2c60-2c7f,u+a720-a7ff; }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("./fonts/inter-latin.woff2") format("woff2"); unicode-range: u+00??,u+0131,u+0152-0153,u+02bb-02bc,u+02c6,u+02da,u+02dc,u+0304,u+0308,u+0329,u+2000-206f,u+20ac,u+2122,u+2191,u+2193,u+2212,u+2215,u+feff,u+fffd; }
+@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("./fonts/plus-jakarta-sans-latin-ext.woff2") format("woff2"); unicode-range: u+0100-02ba,u+02bd-02c5,u+02c7-02cc,u+02ce-02d7,u+02dd-02ff,u+0304,u+0308,u+0329,u+1d00-1dbf,u+1e00-1e9f,u+1ef2-1eff,u+2020,u+20a0-20ab,u+20ad-20c4,u+2113,u+2c60-2c7f,u+a720-a7ff; }
+@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("./fonts/plus-jakarta-sans-latin.woff2") format("woff2"); unicode-range: u+00??,u+0131,u+0152-0153,u+02bb-02bc,u+02c6,u+02da,u+02dc,u+0304,u+0308,u+0329,u+2000-206f,u+20ac,u+2122,u+2191,u+2193,u+2212,u+2215,u+feff,u+fffd; }
+
 /* ------------------------------------------------------------------
    Design tokens — Aasiom School OS
    Colors are space-separated RGB so Tailwind opacity modifiers work.
 ------------------------------------------------------------------- */
 :root {
+  --font-sans: "Inter";
+  --font-display: "Plus Jakarta Sans";
   color-scheme: light;
   --bg: 244 246 251;
   --surface: 255 255 255;
@@ -142,10 +150,20 @@
 .recharts-text { fill: var(--chart-axis); font-size: 11px; }
 .recharts-tooltip-cursor { fill: rgb(var(--primary) / 0.06); }
 
-/* Print: only the printable document area */
+/* Print: only the printable document area, flowing across as many A4 pages as it needs.
+   Everything that is not the document (or a container of it) is removed; the containers lose their
+   scrolling, fixed heights and positioning so the document is not clipped to one screen. */
+@page { size: A4; margin: 10mm; }
 @media print {
-  body * { visibility: hidden; }
-  .print-area, .print-area * { visibility: visible; }
-  .print-area { position: absolute; inset: 0; margin: 0; box-shadow: none !important; border: none !important; }
+  html, body { background: #fff !important; }
+  body *:not(:has(.print-area)):not(.print-area):not(.print-area *) { display: none !important; }
+  *:has(.print-area) {
+    position: static !important; overflow: visible !important; height: auto !important; min-height: 0 !important; max-height: none !important;
+    width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important;
+    box-shadow: none !important; background: none !important; transform: none !important; display: block !important;
+  }
+  .print-area { margin: 0 !important; box-shadow: none !important; border: none !important; }
+  .print-area * { box-shadow: none !important; }
   .no-print { display: none !important; }
+  .print-page { break-inside: avoid; }
 }
