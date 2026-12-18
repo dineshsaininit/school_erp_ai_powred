@@ -19,7 +19,7 @@ type StudentRec = typeof students.$inferSelect;
 type EnrollmentRec = typeof enrollments.$inferSelect;
 type Relationship = (typeof studentGuardians.$inferSelect)["relationship"];
 
-type StudentExtra = Partial<Pick<StudentRec, "caste" | "casteCategory" | "previousSchool" | "grNumber" | "penNumber" | "isStaffWard">>;
+type StudentExtra = Partial<Pick<StudentRec, "caste" | "casteCategory" | "previousSchool" | "grNumber" | "penNumber" | "studentIdNumber" | "nationality" | "motherTongue" | "isStaffWard">>;
 
 export interface StudentFilter { q?: string; gradeId?: string; sectionId?: string; status?: "ACTIVE" | "INACTIVE"; page?: number; pageSize?: number }
 
@@ -31,6 +31,7 @@ export const studentOut = (s: StudentRec) => ({
   ...compact({
     placeOfBirth: s.placeOfBirth, previousSchool: s.previousSchool, motherName: s.motherName, aadhaarLast4: s.aadhaarLast4,
     admittedClass: s.admittedClass, formNumber: s.formNumber, caste: s.caste, casteCategory: s.casteCategory, grNumber: s.grNumber, penNumber: s.penNumber,
+    studentIdNumber: s.studentIdNumber, nationality: s.nationality, motherTongue: s.motherTongue,
   }),
   isStaffWard: s.isStaffWard, hasFullAadhaar: !!s.aadhaarEnc,
 });
@@ -313,7 +314,8 @@ export class StudentsService {
         id: studentId, schoolId: ctx.schoolId, fullName: input.fullName, admissionNumber: input.admissionNumber,
         dateOfBirth: input.dateOfBirth || null, gender: input.gender, admissionDate: today, status: "ACTIVE",
         caste: input.caste || null, casteCategory: input.casteCategory || null, previousSchool: input.previousSchool || null,
-        grNumber: input.grNumber || null, penNumber: input.penNumber || null, isStaffWard: !!input.isStaffWard,
+        grNumber: input.grNumber || null, penNumber: input.penNumber || null,
+        studentIdNumber: input.studentIdNumber || null, nationality: input.nationality || null, motherTongue: input.motherTongue || null, isStaffWard: !!input.isStaffWard,
       });
       const guardianId = newId("gu");
       await tx.insert(guardians).values({ id: guardianId, schoolId: ctx.schoolId, fullName: input.guardianName, phone: input.guardianPhone });

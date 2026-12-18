@@ -34,7 +34,7 @@ export interface StudentDocs {
 export interface Upload { mimeType: string; dataBase64: string }
 export interface StudentPatch {
   fullName?: string; dateOfBirth?: string | null; gender?: "M" | "F"; bloodGroup?: string | null; address?: string | null; city?: string | null; placeOfBirth?: string | null; motherName?: string | null;
-  caste?: string | null; casteCategory?: string | null; previousSchool?: string | null; grNumber?: string | null; penNumber?: string | null; status?: "ACTIVE" | "INACTIVE"; isStaffWard?: boolean;
+  caste?: string | null; casteCategory?: string | null; previousSchool?: string | null; grNumber?: string | null; penNumber?: string | null; studentIdNumber?: string | null; nationality?: string | null; motherTongue?: string | null; status?: "ACTIVE" | "INACTIVE"; isStaffWard?: boolean;
 }
 export interface GuardianInput { fullName?: string; phone?: string | null; altPhone?: string | null; occupation?: string | null; qualification?: string | null; email?: string | null }
 export interface Expense { id: string; date: string; category: string; description: string; quantity: number | null; amount: number; mode: PayMode; reference: string | null; paidTo: string | null; student: string | null; voidReason: string | null; addedBy: string }

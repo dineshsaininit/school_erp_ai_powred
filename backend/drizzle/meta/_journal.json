@@ -71,6 +71,13 @@
       "when": 1797530000000,
       "tag": "0009_client_guidelines",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797590000000,
+      "tag": "0010_student_record_fields",
+      "breakpoints": true
     }
   ]
 }

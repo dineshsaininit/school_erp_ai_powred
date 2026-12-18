@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { use, useState } from "react";
 import {
-  ArrowLeft, Baby, Cake, CalendarDays, ClipboardList, Droplet, FileText, Fingerprint, GraduationCap, Hash, IdCard, Mail, MapPin, MessageSquare, Pencil, Phone, Plus,
+  ArrowLeft, Baby, Cake, CalendarDays, ClipboardList, Droplet, FileText, Fingerprint, Flag, GraduationCap, Hash, IdCard, Languages, Mail, MapPin, MessageSquare, Pencil, Phone, Plus,
   Printer, School, ShieldX, UserRound,
 } from "lucide-react";
 import { api, photoUrl } from "@/lib/api";
@@ -16,8 +16,24 @@ import type { FeeInvoice } from "@/lib/types";
 import { AddFeeModal, EditFeeModal, WardSwitch } from "@/components/office/fees";
 import { AadhaarButton, DocumentsTab, EditStudentModal, groupAadhaar, ParentModal, useAadhaar, type EditableParent } from "@/components/office/student";
 import { whatsappLink } from "@/lib/office";
+import { RECORD, RECORD_ORDER, type RecordKey } from "@/lib/studentRecord";
 
 type Tab = "overview" | "guardians" | "documents" | "academics" | "attendance" | "fees" | "history";
+
+const ICON: Record<RecordKey, typeof Cake> = {
+  gr: Hash, saral: Hash, aadhaar: Fingerprint, pen: Hash, name: UserRound, mother: UserRound, nationality: Flag, tongue: Languages, caste: IdCard, dob: Cake, birthplace: Baby,
+  lastSchool: School, admittedIn: GraduationCap, admittedOn: CalendarDays, studying: GraduationCap,
+};
+/** One line of the details card; hidden when there is nothing to show. */
+function Detail({ icon: Icon, label, value, empty, children }: { icon: typeof Cake; label: string; value?: string; empty?: boolean; children?: React.ReactNode }) {
+  if (!value) return null;
+  return (
+    <div className="flex gap-3">
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />
+      <div className="min-w-0"><dt className="text-xs text-muted">{label}</dt><dd className={empty ? "text-subtle" : "font-medium"}>{value}{children}</dd></div>
+    </div>
+  );
+}
 
 export default function StudentProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const ay = useAcademicYear();
@@ -38,6 +54,14 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
   if (!s) return <div className="space-y-4"><Skeleton className="h-56 rounded-2xl" /><Skeleton className="h-96 rounded-2xl" /></div>;
   const billed = s.invoices.reduce((a, i) => a + i.amount - i.concession, 0);
   const paid = s.invoices.reduce((a, i) => a + i.paid, 0);
+
+  const canShowAadhaar = s.hasFullAadhaar || s.guardians.some((g) => g.guardian.hasFullAadhaar);
+  const record: Record<RecordKey, string | undefined> = {
+    gr: s.grNumber, saral: s.studentIdNumber, pen: s.penNumber, name: s.fullName, mother: s.motherName, nationality: s.nationality, tongue: s.motherTongue,
+    aadhaar: uid.full?.student ? groupAadhaar(uid.full.student) : s.aadhaarLast4 && `XXXX XXXX ${s.aadhaarLast4}`,
+    caste: [s.caste, s.casteCategory].filter(Boolean).join(", "), dob: s.dateOfBirth && `${fmtDate(s.dateOfBirth)} (${ageFrom(s.dateOfBirth)} yrs)`, birthplace: s.placeOfBirth,
+    lastSchool: s.previousSchool, admittedIn: s.admittedClass, admittedOn: fmtDate(s.admissionDate), studying: s.className === "—" ? undefined : s.className,
+  };
 
   return (
     <>
@@ -73,33 +97,21 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
         {tab === "overview" && (
           <div className="grid gap-4 xl:grid-cols-3">
             <Card className="p-5">
-              <div className="flex items-center justify-between"><h3 className="font-display font-semibold">Personal details</h3>{office && (s.hasFullAadhaar || s.guardians.some((g) => g.guardian.hasFullAadhaar)) && <AadhaarButton a={uid} />}</div>
+              <h3 className="font-display font-semibold">Personal details</h3>
+              <p className="text-xs text-muted">Same order as the Leaving Certificate</p>
               <dl className="mt-4 space-y-3 text-sm">
-                {[
-                  [Cake, "Date of birth", s.dateOfBirth ? `${fmtDate(s.dateOfBirth)} (${ageFrom(s.dateOfBirth)} yrs)` : "—"],
-                  [UserRound, "Gender", s.gender === "M" ? "Male" : "Female"],
-                  [Droplet, "Blood group", s.bloodGroup],
-                  [Baby, "Place of birth", s.placeOfBirth],
-                  [UserRound, "Father's name", s.guardians.find((g) => g.relationship === "FATHER")?.guardian.fullName],
-                  [UserRound, "Mother's name", s.motherName],
-                  [Hash, "General Register no. (GR)", s.grNumber ?? (office ? "Not entered" : undefined)],
-                  [Hash, "PEN (Govt)", s.penNumber ?? (office ? "Not entered" : undefined)],
-                  [IdCard, "Caste", [s.caste, s.casteCategory].filter(Boolean).join(" · ") || (office ? "Not entered" : undefined)],
-                  [Fingerprint, uid.full?.student ? "Aadhaar" : "Aadhaar (last 4 digits)", uid.full?.student ? groupAadhaar(uid.full.student) : s.aadhaarLast4 && `XXXX XXXX ${s.aadhaarLast4}`],
-                  [MapPin, "Address", s.city !== "—" && !s.address.toLowerCase().includes(s.city.toLowerCase()) ? `${s.address}, ${s.city}` : s.address],
-                  [School, "Previous school", s.previousSchool],
-                  [GraduationCap, "Class at admission", s.admittedClass],
-                  [Hash, "Admission form no.", s.formNumber],
-                  [CalendarDays, "Admitted on", fmtDate(s.admissionDate)],
-                ].filter(([, , v]) => v !== undefined && v !== "").map(([I, k, v]) => {
-                  const Icon = I as typeof Cake;
-                  return (
-                    <div key={k as string} className="flex gap-3">
-                      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />
-                      <div><dt className="text-xs text-muted">{k as string}</dt><dd className="font-medium">{v as string}</dd></div>
-                    </div>
-                  );
-                })}
+                {RECORD_ORDER.map((k) => <Detail key={k} icon={ICON[k]} label={RECORD[k].label} value={record[k] || (office ? "Not entered" : "")} empty={!record[k]}>
+                  {k === "aadhaar" && office && (canShowAadhaar ? <AadhaarButton a={uid} />
+                    : s.aadhaarLast4 && <p className="text-xs text-warning">Only the last 4 digits are saved. Use Edit to enter the full number.</p>)}
+                </Detail>)}
+              </dl>
+              <h3 className="mt-6 border-t pt-5 font-display font-semibold">Other details</h3>
+              <dl className="mt-4 space-y-3 text-sm">
+                <Detail icon={UserRound} label="Father's name" value={s.guardians.find((g) => g.relationship === "FATHER")?.guardian.fullName} />
+                <Detail icon={UserRound} label="Gender" value={s.gender === "M" ? "Male" : "Female"} />
+                <Detail icon={Droplet} label="Blood group" value={s.bloodGroup} />
+                <Detail icon={MapPin} label="Address" value={s.city !== "—" && !s.address.toLowerCase().includes(s.city.toLowerCase()) ? `${s.address}, ${s.city}` : s.address} />
+                <Detail icon={Hash} label="Admission form no." value={s.formNumber} />
               </dl>
               {(s.remarks || s.sourceRef) && (
                 <div className="mt-5 rounded-xl border border-warning/40 bg-warning-soft/60 p-3 text-sm">

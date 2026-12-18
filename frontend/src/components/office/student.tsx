@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, Check, Download, Eye, EyeOff, FileUp, Plus, Trash2 } from "lucide-react";
 import { useApi } from "@/lib/hooks";
 import { documentUpload, imageUpload, office, type StudentDoc } from "@/lib/office";
+import { RECORD } from "@/lib/studentRecord";
 import { cn, fmtDate } from "@/lib/utils";
 import { Badge, Button, Card, CardHeader, ErrorState, Field, Input, Modal, Select, Skeleton } from "@/components/ui";
 import { useAction } from "@/components/ui/toast";
@@ -10,7 +11,7 @@ import { CASTE_CATEGORIES, ListSelect } from "./ListSelect";
 
 export interface EditableStudent {
   id: string; fullName: string; dateOfBirth?: string; gender: "M" | "F"; bloodGroup?: string; address?: string; city?: string; placeOfBirth?: string; motherName?: string; previousSchool?: string;
-  caste?: string; casteCategory?: string; grNumber?: string; penNumber?: string;
+  caste?: string; casteCategory?: string; grNumber?: string; penNumber?: string; studentIdNumber?: string; nationality?: string; motherTongue?: string;
 }
 const val = (v?: string) => (v && v !== "—" ? v : "");
 export const groupAadhaar = (v: string) => v.replace(/\D/g, "").slice(0, 12).replace(/(\d{4})(?=\d)/g, "$1 ");
@@ -21,6 +22,7 @@ export function EditStudentModal({ s, open, onClose, onDone }: { s: EditableStud
   const start = () => ({
     fullName: s.fullName, dateOfBirth: val(s.dateOfBirth), gender: s.gender, bloodGroup: val(s.bloodGroup), address: val(s.address), city: val(s.city), placeOfBirth: val(s.placeOfBirth), motherName: val(s.motherName),
     previousSchool: val(s.previousSchool), caste: val(s.caste), casteCategory: val(s.casteCategory), grNumber: val(s.grNumber), penNumber: val(s.penNumber),
+    studentIdNumber: val(s.studentIdNumber), nationality: val(s.nationality), motherTongue: val(s.motherTongue),
   });
   const [f, setF] = useState(start);
   const [uid, setUid] = useState("");
@@ -40,20 +42,24 @@ export function EditStudentModal({ s, open, onClose, onDone }: { s: EditableStud
     <Modal open={open} onClose={onClose} size="lg" title="Edit student" subtitle={s.fullName}
       footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={f.fullName.trim().length < 2 || !uidOk(uid)} onClick={save}>Save</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Full name" className="sm:col-span-2"><Input {...t("fullName")} /></Field>
-        <Field label="Date of birth"><Input type="date" {...t("dateOfBirth")} /></Field>
-        <Field label="Gender"><Select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value as "M" | "F" })}><option value="M">Male</option><option value="F">Female</option></Select></Field>
-        <Field label="General Register no. (GR)" hint="Given by the school"><Input {...t("grNumber")} maxLength={30} /></Field>
-        <Field label="PEN" hint="Permanent Education No. (Govt), 11 digits"><Input inputMode="numeric" value={f.penNumber} onChange={(e) => setF({ ...f, penNumber: e.target.value.replace(/\D/g, "").slice(0, 11) })} /></Field>
+        {/* Same order as the student page and the Leaving Certificate (lib/studentRecord.ts). */}
+        <Field label={RECORD.gr.label} hint="Given by the school"><Input {...t("grNumber")} maxLength={30} /></Field>
+        <Field label={RECORD.saral.label} hint="Saral ID, as on the Leaving Certificate"><Input {...t("studentIdNumber")} maxLength={30} /></Field>
+        <Field label="New Aadhaar number" hint="Leave empty to keep the saved one. Stored encrypted."><Input inputMode="numeric" autoComplete="off" value={uid} onChange={(e) => setUid(groupAadhaar(e.target.value))} placeholder="12 digits" /></Field>
+        <Field label={RECORD.pen.label} hint="Permanent Education No. (Govt), 11 digits"><Input inputMode="numeric" value={f.penNumber} onChange={(e) => setF({ ...f, penNumber: e.target.value.replace(/\D/g, "").slice(0, 11) })} /></Field>
+        <Field label={RECORD.name.label} className="sm:col-span-2"><Input {...t("fullName")} /></Field>
+        <Field label={RECORD.mother.label}><Input {...t("motherName")} /></Field>
+        <Field label={RECORD.nationality.label}><Input {...t("nationality")} maxLength={40} placeholder="Indian" /></Field>
+        <Field label={RECORD.tongue.label}><Input {...t("motherTongue")} maxLength={40} placeholder="Marathi" /></Field>
         <div><p className="label">Caste</p><ListSelect type="caste" label="caste" value={f.caste} onChange={(v) => setF({ ...f, caste: v })} /></div>
         <div><p className="label">Category</p><ListSelect type="caste_category" label="category" defaults={CASTE_CATEGORIES} value={f.casteCategory} onChange={(v) => setF({ ...f, casteCategory: v })} /></div>
-        <Field label="Mother's name"><Input {...t("motherName")} /></Field>
-        <div><p className="label">Previous school</p><ListSelect type="previous_school" label="previous school" value={f.previousSchool} onChange={(v) => setF({ ...f, previousSchool: v })} /></div>
-        <Field label="Place of birth"><Input {...t("placeOfBirth")} /></Field>
+        <Field label={RECORD.dob.label}><Input type="date" {...t("dateOfBirth")} /></Field>
+        <Field label={RECORD.birthplace.label}><Input {...t("placeOfBirth")} /></Field>
+        <div><p className="label">{RECORD.lastSchool.label}</p><ListSelect type="previous_school" label="previous school" value={f.previousSchool} onChange={(v) => setF({ ...f, previousSchool: v })} /></div>
+        <Field label="Gender"><Select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value as "M" | "F" })}><option value="M">Male</option><option value="F">Female</option></Select></Field>
         <Field label="Blood group"><Input {...t("bloodGroup")} maxLength={5} /></Field>
         <Field label="Address" className="sm:col-span-2"><Input {...t("address")} /></Field>
         <Field label="Town / village"><Input {...t("city")} /></Field>
-        <Field label="New Aadhaar number" hint="Leave empty to keep the saved one. Stored encrypted."><Input inputMode="numeric" autoComplete="off" value={uid} onChange={(e) => setUid(groupAadhaar(e.target.value))} placeholder="12 digits" /></Field>
       </div>
       <p className="mt-4 text-xs text-muted">Father&apos;s and mother&apos;s full details are in the Guardians tab.</p>
     </Modal>

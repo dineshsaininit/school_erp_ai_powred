@@ -54,6 +54,11 @@ describe("client guidelines: student record", () => {
     const t = await newStudent(admin, "CG-2");
     expect((await admin.patch(`/students/${t.id}`, { grNumber: "gr-101" })).status).toBe(409);
     expect((await admin.patch(`/students/${t.id}`, { penNumber: "123" })).status).toBe(400);
+    // The Leaving Certificate's own fields are kept on the record.
+    const lc = { studentIdNumber: "2026272001", nationality: "Indian", motherTongue: "Marathi" };
+    expect((await admin.patch(`/students/${t.id}`, lc)).status).toBe(200);
+    expect((await admin.get(`/students/${t.id}/profile`)).body).toMatchObject(lc);
+    expect((await admin.patch(`/students/${t.id}`, { motherTongue: null })).body.motherTongue).toBeUndefined();
   });
 
   it("encrypts full Aadhaar, hides it everywhere, shows it only to the office and logs each look", async () => {

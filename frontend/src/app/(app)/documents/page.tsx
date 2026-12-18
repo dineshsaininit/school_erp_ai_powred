@@ -11,6 +11,7 @@ import { cn, dateInWords, fmtDate, marathiDigits, money, todayIso } from "@/lib/
 import { Avatar, Badge, Button, Card, Input, PageHeader, Skeleton } from "@/components/ui";
 import { LogoMark } from "@/components/layout/Logo";
 import { SCHOOL } from "@/lib/school";
+import { RECORD, RECORD_ORDER, type RecordKey } from "@/lib/studentRecord";
 import { AadhaarButton, groupAadhaar, useAadhaar } from "@/components/office/student";
 
 const DOCS = [
@@ -32,9 +33,8 @@ const FIELDS: Partial<Record<CertKind, { key: string; label: string; placeholder
   attendance: [{ key: "prevClass", label: "Class last year (2025-26)" }, { key: "pct", label: "Attendance more than", placeholder: "75%" }],
   form15a: [{ key: "std", label: "Standard", placeholder: "12th" }, { key: "faculty", label: "Faculty", placeholder: "Science" }, { key: "gr", label: "General register no." }, { key: "caste", label: "Caste as per general register" }],
   lc: [
-    { key: "gr", label: "General register number" }, { key: "saral", label: "Student ID number" }, { key: "aadhaar", label: "Aadhaar ID number" },
-    { key: "pen", label: "PEN number" }, { key: "nationality", label: "Nationality", placeholder: "Indian" }, { key: "tongue", label: "Mother tongue", placeholder: "Marathi" },
-    { key: "caste", label: "Caste & category" }, { key: "progress", label: "Progress", placeholder: "Good" }, { key: "conduct", label: "Conduct", placeholder: "Good" },
+    ...(["gr", "saral", "aadhaar", "pen", "nationality", "tongue", "caste"] as const).map((key) => ({ key, label: RECORD[key].label })),
+    { key: "progress", label: "Progress", placeholder: "Good" }, { key: "conduct", label: "Conduct", placeholder: "Good" },
     { key: "leaving", label: "Date of leaving school", placeholder: "DD/MM/YYYY" }, { key: "reason", label: "Reason of leaving school", placeholder: "Parents wish" }, { key: "promoted", label: "Promoted to" },
   ],
 };
@@ -168,13 +168,14 @@ function defaultFor(kind: CertKind, key: string, s?: Profile | null): string {
   switch (key) {
     case "gr": return s.grNumber ?? s.admissionNumber;
     case "pen": return s.penNumber ?? "";
+    case "saral": return s.studentIdNumber ?? "";
     case "caste": return kind === "lc" ? [s.caste, s.casteCategory].filter(Boolean).join(", ") : s.caste ?? "";
     case "prevClass": return kind === "attendance" ? mrClass(prevClassOf(s.className)) : "";
     case "pct": return "75%";
     case "std": return Number.isNaN(n) ? "12th" : ordinal(n);
     case "faculty": return "Science";
-    case "nationality": return "Indian";
-    case "tongue": return "Marathi";
+    case "nationality": return s.nationality ?? "Indian";
+    case "tongue": return s.motherTongue ?? "Marathi";
     case "progress": case "conduct": return "Good";
     case "reason": return "Parents wish";
     case "promoted": return Number.isNaN(n) ? "" : `STD- ${roman(n + 1)}`;
@@ -262,13 +263,18 @@ function Certificate({ kind, s, purpose, sch, extra }: { kind: CertKind; s: Prof
   if (kind === "lc") {
     const n = gradeNo(s.className);
     const std = Number.isNaN(n) ? classOnly(s.className) : `STD- ${roman(n)}`;
+    const value: Record<RecordKey, string> = {
+      gr: v("gr"), saral: v("saral"), aadhaar: v("aadhaar"), pen: v("pen"), name: s.fullName, mother: s.motherName ?? "", nationality: v("nationality"), tongue: v("tongue"), caste: v("caste"),
+      dob: dmy(s.dateOfBirth), birthplace: s.placeOfBirth ?? "", lastSchool: s.previousSchool ?? "", admittedIn: s.admittedClass ?? "", admittedOn: dmy(s.admissionDate), studying: std,
+    };
+    // The certificate adds its own lines between the record's: the date of birth in words, and how the student left.
+    const before: Partial<Record<RecordKey, [string, string][]>> = {
+      birthplace: [["DATE OF BIRTH (IN WORDS)", dateInWords(s.dateOfBirth)]],
+      studying: [["PROGRESS", v("progress")], ["CONDUCT", v("conduct")], ["DATE OF LEAVING SCHOOL", v("leaving")]],
+    };
     const rows: [string, string][] = [
-      ["GENERAL REGISTER NUMBER", v("gr")], ["STUDENT ID NUMBER", v("saral")], ["AADHAR ID NUMBER", v("aadhaar")], ["PEN NUMBER", v("pen")],
-      ["NAME OF STUDENT IN FULL", s.fullName], ["MOTHER'S NAME", s.motherName ?? ""], ["NATIONALITY", v("nationality")], ["MOTHER TONGUE", v("tongue")],
-      ["CASTE & CATEGORY", v("caste")], ["DATE OF BIRTH ( IN FIGURES )", dmy(s.dateOfBirth)], ["DATE OF BIRTH (IN WORDS)", dateInWords(s.dateOfBirth)],
-      ["PLACE OF BIRTH", s.placeOfBirth ?? ""], ["LAST SCHOOL ATTENDED", s.previousSchool ?? ""], ["STANDARD IN WHICH ADMITTED", s.admittedClass ?? ""],
-      ["DATE OF ADMISSION", dmy(s.admissionDate)], ["PROGRESS", v("progress")], ["CONDUCT", v("conduct")], ["DATE OF LEAVING SCHOOL", v("leaving")],
-      ["STANDARD IN WHICH STUDYING", std], ["REASON OF LEAVING SCHOOL", v("reason")], ["PROMOTED TO", v("promoted")],
+      ...RECORD_ORDER.flatMap((k): [string, string][] => [...(before[k] ?? []), [RECORD[k].print, value[k]]]),
+      ["REASON OF LEAVING SCHOOL", v("reason")], ["PROMOTED TO", v("promoted")],
     ];
     return (
       <div className="print-area"><Page>

@@ -21,6 +21,7 @@ const zStudentExtra = {
   caste: zText(80), casteCategory: zText(40), previousSchool: zText(200), isStaffWard: z.boolean().optional(),
   grNumber: z.string().trim().regex(/^[A-Za-z0-9/_-]{1,30}$/, "General Register number may contain letters, digits, / _ -").nullable().optional(),
   penNumber: z.string().trim().regex(/^\d{11}$/, "PEN must be 11 digits").nullable().optional(),
+  studentIdNumber: z.string().trim().min(1).max(30).nullable().optional(), nationality: z.string().trim().min(2).max(40).nullable().optional(), motherTongue: z.string().trim().min(2).max(40).nullable().optional(),
 };
 
 const ListQuery = z.object({

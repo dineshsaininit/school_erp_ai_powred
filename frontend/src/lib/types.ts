@@ -87,6 +87,10 @@ export interface Student {
   casteCategory?: string;
   grNumber?: string;
   penNumber?: string;
+  /** Student ID number (Saral), nationality and mother tongue, as on the Leaving Certificate. */
+  studentIdNumber?: string;
+  nationality?: string;
+  motherTongue?: string;
   isStaffWard?: boolean;
   hasFullAadhaar?: boolean;
   placeOfBirth?: string;

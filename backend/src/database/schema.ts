@@ -244,6 +244,10 @@ export const students = pgTable("students", {
   grNumber: text("gr_number"),
   /** Permanent Education Number, given by the government (UDISE+). */
   penNumber: text("pen_number"),
+  /** "Student ID number" on the Leaving Certificate (Saral). */
+  studentIdNumber: text("student_id_number"),
+  nationality: text("nationality"),
+  motherTongue: text("mother_tongue"),
   /** Child of a teacher / staff member: gets the school's staff concession when billed. */
   isStaffWard: boolean("is_staff_ward").notNull().default(false),
   admittedClass: text("admitted_class"),
