@@ -17,7 +17,7 @@ const PASSWORD = "Test-pass-2026";
 let app: INestApplication, handle: DbHandle, config: AppConfig, stub: Server;
 /** Every request body the app sent to the "model", so tests can check what left the server. */
 const sent: string[] = [];
-let stubMode: "ok" | "down" = "ok";
+let stubMode: "ok" | "down" | "cut" = "ok";
 
 /** A stand-in for the Anthropic API. It answers by looking at the feature's system prompt. */
 function stubAnswer(system: string, user: string): string {
@@ -58,7 +58,8 @@ beforeAll(async () => {
       const content = j.messages[0].content;
       const user = typeof content === "string" ? content : JSON.stringify(content);
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ model: "stub-model", content: [{ type: "text", text: stubAnswer(j.system, user) }], usage: { input_tokens: 10, output_tokens: 20 } }));
+      if (stubMode === "cut") { res.end(JSON.stringify({ model: "stub-model", stop_reason: "max_tokens", content: [{ type: "thinking", thinking: "" }, { type: "text", text: "School will rem" }] })); return; }
+      res.end(JSON.stringify({ model: "stub-model", stop_reason: "end_turn", content: [{ type: "thinking", thinking: "" }, { type: "text", text: stubAnswer(j.system, user) }], usage: { input_tokens: 10, output_tokens: 20 } }));
     });
   });
   await new Promise<void>((r) => stub.listen(0, "127.0.0.1", r));
@@ -129,6 +130,20 @@ describe("AI: notice writing and Marathi translation", () => {
       expect(r.body.note).toMatch(/by hand/);
       expect(r.body.draft.originalText).toContain("Annual day");
     } finally { stubMode = "ok"; }
+  });
+
+  it("leaves the model room to think and never uses an answer that was cut off", async () => {
+    const principal = await as("principal@aasiom.in");
+    stubMode = "cut";
+    try {
+      const r = await principal.post("/ai/notices/draft", { instruction: "Sports day on Tuesday at 8 am" });
+      expect(r.status).toBe(201);
+      expect(r.body.draft.source).toBe("TEMPLATE");
+      expect(r.body.draft.originalText).not.toContain("School will rem");
+    } finally { stubMode = "ok"; }
+    const bodies = sent.map((b) => JSON.parse(b) as { max_tokens: number; output_config?: { effort: string } });
+    expect(Math.min(...bodies.map((b) => b.max_tokens))).toBeGreaterThanOrEqual(2000);
+    expect(bodies.at(-1)!.output_config).toEqual({ effort: "low" });
   });
 
   it("logs who asked, what data was used and who approved", async () => {

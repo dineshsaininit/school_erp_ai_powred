@@ -26,6 +26,11 @@ export interface GenerateOpts {
 }
 export interface Generated { text: string; source: "AI" | "TEMPLATE"; model: string | null; note?: string }
 
+/** The model thinks before it answers and that counts toward max_tokens, so every call gets this much on top of the answer's own size. */
+const THINKING_ROOM = 2000;
+/** Models from the Claude 5 family take an effort level; older ones reject it. */
+const takesEffort = (model: string) => /^claude-[a-z]+-5(-|$)/.test(model);
+
 /**
  * Talks to the language model. Everything about the safety path lives here:
  * the provider is optional, a failure or an exhausted budget returns `null`
@@ -76,10 +81,16 @@ export class AiService {
       const res = await fetch(`${this.config.aiBaseUrl}/v1/messages`, {
         method: "POST", signal: ac.signal,
         headers: { "content-type": "application/json", "x-api-key": this.config.aiApiKey, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({ model: this.config.aiModel, max_tokens: o.maxTokens ?? 1200, system: `${SAFETY_PREAMBLE}\n\n${o.system}`, messages: [{ role: "user", content }] }),
+        body: JSON.stringify({ model: this.config.aiModel, max_tokens: (o.maxTokens ?? 1200) + THINKING_ROOM, ...(takesEffort(this.config.aiModel) ? { output_config: { effort: "low" } } : {}), system: `${SAFETY_PREAMBLE}\n\n${o.system}`, messages: [{ role: "user", content }] }),
       });
-      if (!res.ok) throw new Error(`provider returned ${res.status}`);
-      const body = (await res.json()) as { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number }; model?: string };
+      if (!res.ok) {
+        // The provider's own reason (wrong key, no credit, unknown model) is what the school needs to fix it.
+        const err = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        throw new Error(`provider returned ${res.status}${err?.error?.message ? `: ${err.error.message}` : ""}`);
+      }
+      const body = (await res.json()) as { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number }; model?: string; stop_reason?: string };
+      if (body.stop_reason === "refusal") throw new Error("the model declined this request");
+      if (body.stop_reason === "max_tokens") throw new Error("the answer was cut off");
       const text = (body.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("").trim();
       if (!text) throw new Error("empty answer");
       await this.db.insert(aiUsageLog).values({ ...base, model: body.model ?? this.config.aiModel, inputTokens: body.usage?.input_tokens ?? 0, outputTokens: body.usage?.output_tokens ?? 0, ok: true });
