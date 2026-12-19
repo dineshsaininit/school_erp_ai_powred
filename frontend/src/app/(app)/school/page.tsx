@@ -74,7 +74,7 @@ export default function SchoolPage() {
         </>} />
 
       {/* Hero */}
-      <div className="relative mb-6 overflow-hidden rounded-2xl bg-gradient-to-br from-[#13294b] via-[#1d3f8f] to-[#a61e1e] p-6 text-white sm:p-8">
+      <div className="relative mb-6 overflow-hidden hero rounded-3xl p-6 text-white sm:p-8">
         <div className="grid-bg absolute inset-0 opacity-40" />
         <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center">
           <LogoMark className="h-20 w-20 shrink-0 drop-shadow-xl" />
@@ -125,7 +125,7 @@ export default function SchoolPage() {
         <div className="grid gap-6 lg:grid-cols-2">
           {[SCHOOL.chairman, SCHOOL.principal].filter((p): p is NonNullable<typeof p> => !!p).map((p) => (
             <Card key={p.name} className="relative overflow-hidden">
-              <div className="h-24 bg-gradient-to-r from-[#13294b] to-[#a61e1e]" />
+              <div className="hero relative h-24" />
               <div className="-mt-10 px-6 pb-6">
                 <Avatar name={p.name.replace(/^(Hon\. )?(Mr|Mrs)\. /, "")} size={80} className="ring-4 ring-[rgb(var(--surface))]" />
                 <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-primary">{p.title.split(" · ")[0]}&apos;s message</p>
@@ -147,7 +147,7 @@ export default function SchoolPage() {
               {ADMISSION_STEPS.map((s, i) => (
                 <li key={s.title} className="relative flex gap-4 pb-6 last:pb-0">
                   {i < ADMISSION_STEPS.length - 1 && <span className="absolute left-[17px] top-9 h-[calc(100%-36px)] w-0.5 bg-border" />}
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-white">{i + 1}</span>
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-fg">{i + 1}</span>
                   <div className="pt-1"><p className="font-semibold">{s.title}</p><p className="mt-0.5 text-sm text-muted">{s.desc}</p></div>
                 </li>
               ))}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowRight, BookOpenCheck, Briefcase, Calculator, CheckCircle2, Eye, EyeOff, GraduationCap, HeartHandshake,
-  Loader2, Lock, Mail, ShieldCheck, Sparkles, TrendingUp, UserCog, Users,
+  Loader2, Lock, Mail, ShieldCheck, Sparkles, UserCog,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { ApiError, USE_MOCK } from "@/lib/api";
@@ -158,10 +158,10 @@ export default function LoginPage() {
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1.05fr_1fr]">
       {/* Brand panel */}
-      <div className="relative hidden overflow-hidden bg-gradient-to-br from-[#0b1730] via-[#13294b] to-[#1d3f8f] p-12 text-white lg:flex lg:flex-col">
+      <div className="relative hidden hero overflow-hidden p-12 text-white lg:flex lg:flex-col">
         <div className="grid-bg absolute inset-0 opacity-60" />
-        <div className="absolute -right-32 -top-32 h-[420px] w-[420px] rounded-full bg-indigo-500/30 blur-3xl" />
-        <div className="absolute -bottom-40 -left-20 h-[420px] w-[420px] rounded-full bg-emerald-400/20 blur-3xl" />
+        <div className="absolute -right-32 -top-32 h-[420px] w-[420px] rounded-full bg-[rgb(var(--gold)/0.2)] blur-3xl" />
+        <div className="absolute -bottom-40 -left-20 h-[420px] w-[420px] rounded-full bg-[rgb(var(--crimson)/0.28)] blur-3xl" />
         <div className="relative flex items-center gap-3">
           <LogoMark className="h-11 w-11" />
           <div>
@@ -176,7 +176,7 @@ export default function LoginPage() {
           </span>
           <h2 className="mt-5 font-display text-[44px] font-extrabold leading-[1.08] tracking-tight">
             Explore. Dream. Achieve.<br />
-            <span className="bg-gradient-to-r from-sky-300 via-emerald-300 to-amber-200 bg-clip-text text-transparent">Together, at {SCHOOL.short}.</span>
+            <span className="bg-gradient-to-r from-[#f7d382] via-[#fbe6b8] to-[#cfe0fb] bg-clip-text text-transparent">Together, at {SCHOOL.short}.</span>
           </h2>
           <p className="mt-4 max-w-md text-[15px] leading-relaxed text-white/70">
             One school app for {SCHOOL.name} — attendance, homework, results, fees and notices for teachers, parents and students.
@@ -186,20 +186,6 @@ export default function LoginPage() {
               <li key={t} className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-300" /> {t}</li>
             ))}
           </ul>
-        </div>
-
-        {/* floating preview cards */}
-        <div className="pointer-events-none absolute right-10 top-28 hidden w-56 animate-float rounded-2xl border border-white/10 bg-white/10 p-4 backdrop-blur-xl xl:block">
-          <div className="flex items-center gap-2 text-xs text-white/70"><Users className="h-4 w-4" /> Attendance today</div>
-          <p className="mt-2 font-display text-3xl font-bold">94.2%</p>
-          <div className="mt-3 flex h-10 items-end gap-1">
-            {[60, 72, 55, 80, 68, 90, 84, 95].map((h, i) => <span key={i} className="flex-1 rounded-t bg-gradient-to-t from-sky-400/40 to-sky-300" style={{ height: `${h}%` }} />)}
-          </div>
-        </div>
-        <div className="pointer-events-none absolute right-48 top-[290px] hidden w-52 animate-float rounded-2xl border border-white/10 bg-white/10 p-4 backdrop-blur-xl [animation-delay:1.5s] xl:block">
-          <div className="flex items-center gap-2 text-xs text-white/70"><TrendingUp className="h-4 w-4" /> Fees collected</div>
-          <p className="mt-2 font-display text-2xl font-bold">₹1.42 Cr</p>
-          <p className="mt-1 text-xs text-emerald-300">+12.4% vs last term</p>
         </div>
 
         <p className="relative mt-10 text-xs text-white/40">© 2026 Aasiom Education Society · Powered by Aasiom School OS</p>

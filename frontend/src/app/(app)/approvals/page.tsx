@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/toast";
 const TYPE: Record<ApprovalType, { label: string; icon: typeof CalendarOff; tone: string }> = {
   LEAVE: { label: "Leave", icon: CalendarOff, tone: "bg-info-soft text-info" },
   CONCESSION: { label: "Fee concession", icon: BadgePercent, tone: "bg-warning-soft text-warning" },
-  TEACHER_MOVEMENT: { label: "Teacher movement", icon: MapPin, tone: "bg-violet-500/10 text-violet-600 dark:text-violet-300" },
+  TEACHER_MOVEMENT: { label: "Teacher movement", icon: MapPin, tone: "bg-lilac-soft text-lilac" },
   CERTIFICATE: { label: "Certificate", icon: FileBadge, tone: "bg-success-soft text-success" },
   RESULT_PUBLISH: { label: "Result publication", icon: FileCheck2, tone: "bg-primary-soft text-primary" },
   USER_ACCESS: { label: "User access", icon: KeyRound, tone: "bg-danger-soft text-danger" },

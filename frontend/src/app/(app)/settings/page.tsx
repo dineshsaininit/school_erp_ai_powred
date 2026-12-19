@@ -139,7 +139,7 @@ function RolesMatrix() {
               <td className="font-mono text-xs font-semibold">{p}</td>
               {ROLES.map((x) => {
                 const on = data.roles[x]?.includes(p);
-                return <td key={x} className="text-center"><span className={cn("mx-auto grid h-7 w-7 place-items-center rounded-lg", on ? "bg-success text-white" : "bg-surface-2 text-subtle")}>{on ? <Check className="h-4 w-4" /> : <Minus className="h-3.5 w-3.5" />}</span></td>;
+                return <td key={x} className="text-center"><span className={cn("mx-auto grid h-7 w-7 place-items-center rounded-lg", on ? "bg-success text-primary-fg" : "bg-surface-2 text-subtle")}>{on ? <Check className="h-4 w-4" /> : <Minus className="h-3.5 w-3.5" />}</span></td>;
               })}
             </tr>
           ))}</tbody>

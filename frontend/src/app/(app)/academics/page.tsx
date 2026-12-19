@@ -33,7 +33,7 @@ export default function AcademicsPage() {
       <Tabs className="mb-4" value={tab} onChange={setTab} items={[{ value: "structure", label: "Grades & sections" }, { value: "subjects", label: "Subjects" }, { value: "years", label: "Academic years" }]} />
 
       {!d ? <Skeleton className="h-96 rounded-2xl" /> : tab === "structure" ? (
-        <div className="space-y-4">
+        <div className="tone-cycle space-y-4">
           {d.grades.map((g) => {
             const secs = d.sections.filter((x) => x.gradeId === g.id);
             return (

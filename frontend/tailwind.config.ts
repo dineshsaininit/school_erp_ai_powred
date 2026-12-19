@@ -9,8 +9,8 @@ export default {
     container: { center: true, padding: "1rem" },
     extend: {
       fontFamily: {
-        sans: ["var(--font-sans)", "Inter", "system-ui", "sans-serif"],
-        display: ["var(--font-display)", "var(--font-sans)", "sans-serif"],
+        sans: ["var(--font-sans)", "Figtree", "Nirmala UI", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", "var(--font-sans)", "Nirmala UI", "sans-serif"],
       },
       colors: {
         bg: v("bg"),
@@ -26,11 +26,12 @@ export default {
         warning: { DEFAULT: v("warning"), soft: v("warning-soft") },
         danger: { DEFAULT: v("danger"), soft: v("danger-soft") },
         info: { DEFAULT: v("info"), soft: v("info-soft") },
+        lilac: { DEFAULT: v("lilac"), soft: v("lilac-soft") },
       },
       borderRadius: { xl: "0.875rem", "2xl": "1.125rem" },
       boxShadow: {
-        card: "0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.06)",
-        lift: "0 10px 30px -12px rgb(15 23 42 / 0.25)",
+        card: "0 1px 2px rgb(19 41 75 / 0.04), 0 6px 18px -10px rgb(19 41 75 / 0.14)",
+        lift: "0 14px 34px -16px rgb(19 41 75 / 0.32)",
         glow: "0 0 0 1px rgb(var(--primary) / 0.15), 0 8px 24px -8px rgb(var(--primary) / 0.45)",
       },
       keyframes: {

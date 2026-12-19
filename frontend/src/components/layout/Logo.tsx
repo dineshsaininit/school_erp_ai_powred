@@ -1,3 +1,4 @@
+import { SCHOOL } from "@/lib/school";
 import { cn } from "@/lib/utils";
 
 /** Aasiom crest — shield with open book, torch flame and laurel. */
@@ -29,8 +30,8 @@ export function Logo({ collapsed, className }: { collapsed?: boolean; className?
       <LogoMark />
       {!collapsed && (
         <div className="leading-tight">
-          <p className="font-display text-[15px] font-extrabold tracking-tight">Aasiom</p>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-subtle">School OS</p>
+          <p className="font-display text-[13px] font-semibold leading-[1.2]">{SCHOOL.name}</p>
+          <p className="mt-0.5 text-[11px] font-medium text-subtle">{SCHOOL.product}</p>
         </div>
       )}
     </div>

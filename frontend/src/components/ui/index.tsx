@@ -12,8 +12,8 @@ const variants: Record<Variant, string> = {
   secondary: "bg-surface-2 text-fg border hover:bg-border/60",
   outline: "border bg-surface text-fg hover:bg-surface-2",
   ghost: "text-muted hover:bg-surface-2 hover:text-fg",
-  danger: "bg-danger text-white hover:brightness-110",
-  success: "bg-success text-white hover:brightness-110",
+  danger: "bg-danger text-primary-fg hover:brightness-110",
+  success: "bg-success text-primary-fg hover:brightness-110",
 };
 const sizes: Record<Size, string> = { sm: "h-8 px-3 text-xs gap-1.5", md: "h-10 px-4 text-sm gap-2", lg: "h-11 px-5 text-sm gap-2", icon: "h-9 w-9" };
 
@@ -40,7 +40,7 @@ export function CardHeader({ title, subtitle, action, icon, className }: { title
   return (
     <div className={cn("flex items-start justify-between gap-3 px-5 pt-5", className)}>
       <div className="flex min-w-0 items-center gap-3">
-        {icon && <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">{icon}</div>}
+        {icon && <div className="grid h-9 w-9 shrink-0 chip place-items-center rounded-xl">{icon}</div>}
         <div className="min-w-0">
           <h3 className="truncate font-display text-[15px] font-semibold">{title}</h3>
           {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
@@ -60,7 +60,7 @@ const tones: Record<Tone, string> = {
   warning: "bg-warning-soft text-warning",
   danger: "bg-danger-soft text-danger",
   info: "bg-info-soft text-info",
-  violet: "bg-violet-500/10 text-violet-600 dark:text-violet-300",
+  violet: "bg-lilac-soft text-lilac",
 };
 export function Badge({ tone = "neutral", children, dot, className }: { tone?: Tone; children: ReactNode; dot?: boolean; className?: string }) {
   return (
@@ -117,7 +117,7 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
 }
 
 /* ---------------- Avatar ---------------- */
-const avatarColors = ["from-blue-500 to-indigo-600", "from-emerald-500 to-teal-600", "from-orange-400 to-rose-500", "from-fuchsia-500 to-purple-600", "from-sky-500 to-cyan-600", "from-amber-400 to-orange-500", "from-violet-500 to-indigo-500", "from-rose-500 to-pink-600"];
+const avatarColors = ["tone-sky", "tone-sage", "tone-peach", "tone-lilac", "tone-aqua", "tone-gold", "tone-rose"];
 export function Avatar({ name, size = 36, className, src }: { name: string; size?: number; className?: string; src?: string }) {
   const h = [...name].reduce((a, c) => a + c.charCodeAt(0), 0);
   const [broken, setBroken] = useState(false);
@@ -130,7 +130,7 @@ export function Avatar({ name, size = 36, className, src }: { name: string; size
   }
   return (
     <span
-      className={cn("inline-grid shrink-0 place-items-center rounded-full bg-gradient-to-br font-semibold text-white ring-2 ring-surface", avatarColors[h % avatarColors.length], className)}
+      className={cn("inline-grid shrink-0 place-items-center chip rounded-full font-semibold ring-2 ring-surface", avatarColors[h % avatarColors.length], className)}
       style={{ width: size, height: size, fontSize: Math.max(10, size * 0.36) }}
       aria-hidden
     >
@@ -154,7 +154,7 @@ export function Progress({ value, tone = "primary", className }: { value: number
 export function EmptyState({ title, description, icon, action }: { title: string; description?: string; icon?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-      <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-primary-soft text-primary">{icon ?? <Inbox className="h-6 w-6" />}</div>
+      <div className="chip mb-4 grid h-14 w-14 place-items-center rounded-2xl">{icon ?? <Inbox className="h-6 w-6" />}</div>
       <p className="font-semibold">{title}</p>
       {description && <p className="mt-1 max-w-sm text-sm text-muted">{description}</p>}
       {action && <div className="mt-5">{action}</div>}
@@ -190,11 +190,11 @@ export function StatCard({ label, value, icon, delta, hint, accent = "primary", 
   label: string; value: ReactNode; icon: ReactNode; delta?: number; hint?: ReactNode; className?: string;
   accent?: "primary" | "success" | "warning" | "danger" | "info" | "violet";
 }) {
-  const ac = { primary: "bg-primary-soft text-primary", success: "bg-success-soft text-success", warning: "bg-warning-soft text-warning", danger: "bg-danger-soft text-danger", info: "bg-info-soft text-info", violet: "bg-violet-500/10 text-violet-600 dark:text-violet-300" }[accent];
+  const tone = { primary: "tone-sky", success: "tone-sage", warning: "tone-gold", danger: "tone-rose", info: "tone-aqua", violet: "tone-lilac" }[accent];
   return (
-    <Card hover className={cn("relative overflow-hidden p-5", className)}>
+    <Card hover className={cn("relative overflow-hidden p-5", tone, className)}>
       <div className="flex items-start justify-between">
-        <div className={cn("grid h-11 w-11 place-items-center rounded-xl", ac)}>{icon}</div>
+        <div className={"chip grid h-11 w-11 place-items-center rounded-xl"}>{icon}</div>
         {delta !== undefined && (
           <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold", delta >= 0 ? "bg-success-soft text-success" : "bg-danger-soft text-danger")}>
             {delta >= 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}

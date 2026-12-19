@@ -67,7 +67,7 @@ function Documents() {
     <>
       <PageHeader title="Document Printing" subtitle="Generate certificates and ID cards from live student records"
         actions={<><Button disabled={!prof || !!block} onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button></>} />
-      <div className="grid gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
         <div className="no-print space-y-4">
           <Card className="p-2">
             {DOCS.map((d) => (

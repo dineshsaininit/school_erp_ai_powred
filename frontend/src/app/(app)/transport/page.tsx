@@ -34,7 +34,7 @@ export default function TransportPage() {
             <Card key={x.id} className="p-5">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <span className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-orange-500/20"><Bus className="h-6 w-6" /></span>
+                  <span className="grid h-12 w-12 place-items-center chip rounded-2xl"><Bus className="h-6 w-6" /></span>
                   <div><p className="font-display font-semibold">{x.name}</p><p className="font-mono text-xs text-muted">{x.vehicleNo}</p></div>
                 </div>
               </div>

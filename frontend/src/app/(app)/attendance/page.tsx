@@ -12,9 +12,9 @@ import { Bars, Legend, S, TrendArea } from "@/components/charts";
 import { useToast } from "@/components/ui/toast";
 
 const MARKS: { v: AttendanceMark; label: string; cls: string }[] = [
-  { v: "P", label: "Present", cls: "bg-success text-white" },
-  { v: "A", label: "Absent", cls: "bg-danger text-white" },
-  { v: "L", label: "Late", cls: "bg-warning text-white" },
+  { v: "P", label: "Present", cls: "bg-success text-primary-fg" },
+  { v: "A", label: "Absent", cls: "bg-danger text-primary-fg" },
+  { v: "L", label: "Late", cls: "bg-warning text-primary-fg" },
 ];
 
 export default function AttendancePage() {
@@ -80,7 +80,7 @@ function MarkAttendance() {
   };
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
       <Card>
         <div className="flex flex-wrap items-center gap-3 border-b p-4">
           <Select value={sectionId} onChange={(e) => setSectionId(e.target.value)} className="w-full sm:w-52" aria-label="Section">
@@ -96,7 +96,7 @@ function MarkAttendance() {
         </div>
         {roster.loading && !roster.data ? <div className="grid gap-3 p-4 sm:grid-cols-2">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-16" />)}</div> : (
           roster.data && !roster.data.rows.length ? <p className="p-10 text-center text-sm text-muted">No students in this class. Choose another class above.</p> :
-          <ul className={cn("grid gap-2 p-4 sm:grid-cols-2", roster.loading && "opacity-60")}>
+          <ul className={cn("grid grid-cols-1 gap-2 p-4 sm:grid-cols-2", roster.loading && "opacity-60")}>
             {rows.map((r) => (
               <li key={r.studentId} className={cn("flex items-center gap-3 rounded-2xl border p-2.5 pl-3 transition", marks[r.studentId] === "A" && "border-danger/40 bg-danger-soft/50", marks[r.studentId] === "L" && "border-warning/40 bg-warning-soft/50")}>
                 <span className="w-6 text-center text-xs font-bold text-subtle">{r.rollNumber}</span>
@@ -216,7 +216,7 @@ function MyAttendance() {
                     {Array.from({ length: offset }).map((_, i) => <span key={"o" + i} />)}
                     {Array.from({ length: dim }).map((_, i) => {
                       const mk = byDay[i + 1];
-                      return <span key={i} className={cn("grid aspect-square place-items-center rounded-lg text-xs font-semibold", mk === "P" ? "bg-success-soft text-success" : mk === "A" ? "bg-danger text-white" : mk === "L" ? "bg-warning-soft text-warning" : "text-subtle")}>{i + 1}</span>;
+                      return <span key={i} className={cn("grid aspect-square place-items-center rounded-lg text-xs font-semibold", mk === "P" ? "bg-success-soft text-success" : mk === "A" ? "bg-danger text-primary-fg" : mk === "L" ? "bg-warning-soft text-warning" : "text-subtle")}>{i + 1}</span>;
                     })}
                   </div>
                 </Card>

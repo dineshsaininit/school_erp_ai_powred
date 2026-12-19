@@ -28,9 +28,9 @@ export default function StaffProfilePage({ params }: { params: Promise<{ id: str
     <>
       <Link href="/staff" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-fg"><ArrowLeft className="h-4 w-4" /> All staff</Link>
       <Card className="overflow-hidden">
-        <div className="relative h-28 bg-gradient-to-r from-[#3b2a7a] via-[#5b4bd6] to-[#3b5bdb]"><div className="grid-bg absolute inset-0 opacity-50" /></div>
+        <div className="hero-soft relative h-28" />
         <div className="flex flex-col gap-4 px-6 pb-6 md:flex-row md:items-end">
-          <Avatar name={s.fullName} size={96} className="-mt-12 ring-4" />
+          <Avatar name={s.fullName} size={96} className="relative z-[1] -mt-12 ring-4" />
           <div className="flex-1">
             <div className="flex flex-wrap items-center gap-2"><h1 className="font-display text-2xl font-bold">{s.fullName}</h1><Badge tone={s.status === "ACTIVE" ? "success" : "neutral"} dot>{s.status.toLowerCase()}</Badge>{s.canTeach && <Badge tone="violet">Teaching</Badge>}</div>
             <p className="mt-1 text-sm text-muted">{s.designation} · {s.department} · {s.staffCode}</p>

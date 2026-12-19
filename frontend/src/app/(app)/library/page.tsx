@@ -8,7 +8,7 @@ import { cn, fmtDate, todayIso } from "@/lib/utils";
 import { Badge, Button, Card, Field, Input, Modal, PageHeader, Select, Skeleton, StatCard, Tabs } from "@/components/ui";
 import { useAction } from "@/components/ui/toast";
 
-const covers = ["from-indigo-500 to-blue-600", "from-emerald-500 to-teal-600", "from-rose-500 to-orange-500", "from-amber-400 to-orange-500", "from-fuchsia-500 to-purple-600", "from-sky-500 to-cyan-500"];
+const covers = ["from-[#4a6fae] to-[#22448a]", "from-[#4d9379] to-[#1f664c]", "from-[#c76a6c] to-[#98282f]", "from-[#b98a3a] to-[#82570c]", "from-[#8571c0] to-[#574494]", "from-[#4794a0] to-[#17616e]"];
 
 export default function LibraryPage() {
   const TODAY = todayIso();

@@ -47,7 +47,7 @@ function TermCard() {
         {t < a ? `Starts ${fmtDate(y.startDate, { day: "numeric", month: "short" })}` : t > b ? "Year has ended" : `Week ${week} of ${weeks}`}
         {next && <> · {next.date <= today ? "Now" : "Next"}: {next.title}{next.date > today && `, ${fmtDate(next.date, { day: "numeric", month: "short" })}`}</>}
       </p>
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full bg-gradient-to-r from-emerald-300 to-sky-300" style={{ width: `${pct}%` }} /></div>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full bg-gradient-to-r from-[rgb(var(--gold))] to-[#fbe6b8]" style={{ width: `${pct}%` }} /></div>
     </div>
   );
 }
@@ -58,7 +58,7 @@ function Sidebar({ collapsed, onToggle, mobile, onNavigate }: { collapsed: boole
   const groups = useMemo(() => navFor(user!.role), [user]);
   const BADGES = useBadges(user?.role);
   return (
-    <aside className={cn("flex h-full flex-col border-r bg-surface", mobile ? "w-72" : collapsed ? "w-[76px]" : "w-[264px]", "transition-[width] duration-300")}>
+    <aside className={cn("side flex h-full flex-col border-r bg-surface", mobile ? "w-72" : collapsed ? "w-[76px]" : "w-[264px]", "transition-[width] duration-300")}>
       <div className={cn("flex h-16 shrink-0 items-center border-b px-4", collapsed && !mobile ? "justify-center" : "justify-between")}>
         <Link href="/dashboard" onClick={onNavigate}><Logo collapsed={collapsed && !mobile} /></Link>
         {mobile && <button onClick={onNavigate} className="rounded-lg p-2 text-muted hover:bg-surface-2" aria-label="Close menu"><X className="h-5 w-5" /></button>}
@@ -66,9 +66,9 @@ function Sidebar({ collapsed, onToggle, mobile, onNavigate }: { collapsed: boole
 
       <nav className="no-scrollbar flex-1 overflow-y-auto px-3 py-4">
         {groups.map((g) => (
-          <div key={g.label} className="mb-5">
+          <div key={g.label} className="side-group mb-5">
             {!(collapsed && !mobile) ? (
-              <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-subtle">{g.label}</p>
+              <p className="mb-2 px-3 text-xs font-semibold text-subtle">{g.label}</p>
             ) : <div className="mx-auto mb-2 h-px w-8 bg-border" />}
             <ul className="space-y-0.5">
               {g.items.map((it) => {
@@ -87,7 +87,7 @@ function Sidebar({ collapsed, onToggle, mobile, onNavigate }: { collapsed: boole
                       )}
                     >
                       {active && <span className="absolute -left-3 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-primary" />}
-                      <it.icon className={cn("h-[18px] w-[18px] shrink-0", active ? "text-primary" : "text-subtle group-hover:text-fg")} />
+                      <it.icon className={cn("h-[18px] w-[18px] shrink-0", active ? "text-primary" : "text-[rgb(var(--tint))]")} />
                       {!(collapsed && !mobile) && <span className="flex-1 truncate">{it.label}</span>}
                       {badge && !(collapsed && !mobile) && <span className="rounded-full bg-primary px-1.5 py-px text-[10px] font-bold text-primary-fg">{badge}</span>}
                       {badge && collapsed && !mobile && <span className="absolute right-3 top-2 h-2 w-2 rounded-full bg-primary" />}
@@ -264,7 +264,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <UserMenu />
           </div>
         </header>
-        <main className="flex-1 overflow-y-auto">
+        <main className="flex-1 overflow-y-auto [background:var(--wash)]">
           <div key={user?.role} className="mx-auto w-full max-w-[1480px] animate-slide-up px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</div>
         </main>
       </div>

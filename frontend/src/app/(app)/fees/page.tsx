@@ -438,7 +438,7 @@ function ParentFees() {
   return (
     <>
       <PageHeader title="Fees & receipts" subtitle="See what is due and download receipts" />
-      <div className="relative mb-5 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0e1d3a] to-[#3b5bdb] p-6 text-white">
+      <div className="relative mb-5 overflow-hidden hero rounded-3xl p-6 text-white">
         <div className="grid-bg absolute inset-0 opacity-50" />
         <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div><p className="text-sm text-white/70">Total outstanding</p><p className="font-display text-4xl font-bold">{data.data ? money(total) : "…"}</p>

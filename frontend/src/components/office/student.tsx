@@ -153,7 +153,7 @@ export function DocumentsTab({ studentId, onPhoto }: { studentId: string; onPhot
         <ul className="divide-y p-2">
           {d.data.checklist.map((c) => (
             <li key={c.kind} className="flex flex-wrap items-center gap-3 px-3 py-3">
-              <span className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-full", c.document ? "bg-success text-white" : "bg-surface-2 text-subtle")}>{c.document ? <Check className="h-4 w-4" /> : "–"}</span>
+              <span className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-full", c.document ? "bg-success text-primary-fg" : "bg-surface-2 text-subtle")}>{c.document ? <Check className="h-4 w-4" /> : "–"}</span>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">{c.label} {c.required ? <span className="text-danger">*</span> : <span className="text-xs text-subtle">(optional)</span>}</p>
                 {c.document && <p className="truncate text-xs text-muted">{about(c.document)}</p>}
@@ -164,7 +164,7 @@ export function DocumentsTab({ studentId, onPhoto }: { studentId: string; onPhot
           ))}
           {d.data.others.map((x) => (
             <li key={x.id} className="flex items-center gap-3 px-3 py-3">
-              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-success text-white"><Check className="h-4 w-4" /></span>
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-success text-primary-fg"><Check className="h-4 w-4" /></span>
               <div className="min-w-0 flex-1"><p className="text-sm font-medium">{x.label}</p><p className="truncate text-xs text-muted">{about(x)}</p></div>
               {actions(x)}
             </li>

@@ -15,15 +15,14 @@ const kindTone = { HOLIDAY: "success", EXAM: "danger", EVENT: "primary", MEETING
 
 export function WelcomeBanner({ title, subtitle, actions }: { title: string; subtitle: string; actions?: React.ReactNode }) {
   return (
-    <div className="relative mb-6 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0e1d3a] via-[#16316a] to-[#3b5bdb] p-6 text-white shadow-lift sm:p-8">
-      <div className="grid-bg absolute inset-0 opacity-50" />
-      <div className="absolute -right-16 -top-24 h-72 w-72 rounded-full bg-sky-400/25 blur-3xl" />
-      <div className="absolute -bottom-24 right-40 h-56 w-56 rounded-full bg-emerald-400/20 blur-3xl" />
+    <div className="relative mb-6 overflow-hidden hero-soft rounded-3xl border p-6 shadow-card sm:p-8">
+      <div className="absolute -right-16 -top-24 h-72 w-72 rounded-full bg-[rgb(var(--gold)/0.22)] blur-3xl" />
+      <div className="absolute -bottom-28 right-60 h-56 w-56 rounded-full bg-surface/50 blur-3xl" />
       <div className="relative flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-white/60"><CalendarDays className="h-3.5 w-3.5" /> {longToday()}</p>
+          <p className="flex items-center gap-2 text-[13px] font-semibold text-muted"><CalendarDays className="h-3.5 w-3.5" /> {longToday()}</p>
           <h1 className="mt-2 font-display text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
-          <p className="mt-1.5 max-w-xl text-sm text-white/70">{subtitle}</p>
+          <p className="mt-1.5 max-w-xl text-sm text-muted">{subtitle}</p>
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
@@ -31,8 +30,8 @@ export function WelcomeBanner({ title, subtitle, actions }: { title: string; sub
   );
 }
 export const BannerAction = ({ href, icon: I, children }: { href: string; icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) => (
-  <Link href={href} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-sm font-semibold backdrop-blur transition hover:bg-white/20">
-    <I className="h-4 w-4" /> {children}
+  <Link href={href} className="inline-flex items-center gap-2 rounded-xl border bg-surface/85 px-3.5 py-2 text-sm font-semibold shadow-sm transition hover:bg-surface hover:shadow-card">
+    <I className="h-4 w-4 text-primary" /> {children}
   </Link>
 );
 
@@ -83,7 +82,7 @@ export function AdminDashboard({ principal }: { principal?: boolean }) {
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
+        <Card className="tone-sky xl:col-span-2">
           <CardHeader title="Attendance trend" subtitle="Last 30 school days · daily % present" action={<Legend items={[{ label: "Students", color: S(1) }, { label: "Staff", color: S(3) }]} />} />
           <div className="px-3 pb-4 pt-2">
             {d && !d.daily.length ? <p className="grid h-[260px] place-items-center text-sm text-muted">The chart fills in as teachers mark attendance.</p>
@@ -91,7 +90,7 @@ export function AdminDashboard({ principal }: { principal?: boolean }) {
               series={[{ key: "present", label: "Students", color: S(1) }, { key: "staff", label: "Staff", color: S(3) }]} /> : <Skeleton className="h-[260px]" />}
           </div>
         </Card>
-        <Card>
+        <Card className="tone-gold">
           <CardHeader title="Fee collection" subtitle={ay ? `Academic year ${ay}` : undefined} action={<Link href="/fees" className="text-xs font-semibold text-primary">Details</Link>} />
           {f ? (
             <div className="p-5">
@@ -115,14 +114,14 @@ export function AdminDashboard({ principal }: { principal?: boolean }) {
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
+        <Card className="tone-sage xl:col-span-2">
           <CardHeader title="Class-wise strength" subtitle="Active students by class"
             action={<Legend items={[{ label: "Boys", color: S(1) }, { label: "Girls", color: S(5) }]} />} />
           <div className="px-3 pb-4 pt-2">
             {d ? <Bars data={d.gradeStrength} x="grade" stacked series={[{ key: "boys", label: "Boys", color: S(1) }, { key: "girls", label: "Girls", color: S(5) }]} /> : <Skeleton className="h-[260px]" />}
           </div>
         </Card>
-        <Card className="flex flex-col">
+        <Card className="tone-peach flex flex-col">
           <CardHeader title="Pending approvals" subtitle={`${pending.length} waiting for you`} action={<Link href="/approvals" className="text-xs font-semibold text-primary">View all</Link>} />
           <ul className="flex-1 space-y-2 p-4">
             {pending.slice(0, 4).map((a) => (
@@ -145,7 +144,7 @@ export function AdminDashboard({ principal }: { principal?: boolean }) {
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card>
+        <Card className="tone-lilac">
           <CardHeader title="Upcoming" subtitle="Events, exams, holidays & deadlines" action={<Link href="/calendar" className="text-xs font-semibold text-primary">Calendar</Link>} />
           <ul className="divide-y p-2">
             {events.data?.filter((e) => (e.endDate ?? e.date) >= todayIso()).sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 6).map((e) => {
@@ -166,7 +165,7 @@ export function AdminDashboard({ principal }: { principal?: boolean }) {
             })}
           </ul>
         </Card>
-        <Card>
+        <Card className="tone-aqua">
           <CardHeader title="Recent activity" subtitle="From the audit log" action={<Link href="/audit" className="flex items-center gap-1 text-xs font-semibold text-primary">Audit log <ArrowRight className="h-3 w-3" /></Link>} />
           <ol className="relative p-5">
             <span className="absolute bottom-8 left-[27px] top-8 w-px bg-border" />

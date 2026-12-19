@@ -2,44 +2,55 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Fonts are kept in the project (both under the SIL Open Font License), so a build never depends on Google Fonts. */
-@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("./fonts/inter-latin-ext.woff2") format("woff2"); unicode-range: u+0100-02ba,u+02bd-02c5,u+02c7-02cc,u+02ce-02d7,u+02dd-02ff,u+0304,u+0308,u+0329,u+1d00-1dbf,u+1e00-1e9f,u+1ef2-1eff,u+2020,u+20a0-20ab,u+20ad-20c4,u+2113,u+2c60-2c7f,u+a720-a7ff; }
-@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("./fonts/inter-latin.woff2") format("woff2"); unicode-range: u+00??,u+0131,u+0152-0153,u+02bb-02bc,u+02c6,u+02da,u+02dc,u+0304,u+0308,u+0329,u+2000-206f,u+20ac,u+2122,u+2191,u+2193,u+2212,u+2215,u+feff,u+fffd; }
-@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("./fonts/plus-jakarta-sans-latin-ext.woff2") format("woff2"); unicode-range: u+0100-02ba,u+02bd-02c5,u+02c7-02cc,u+02ce-02d7,u+02dd-02ff,u+0304,u+0308,u+0329,u+1d00-1dbf,u+1e00-1e9f,u+1ef2-1eff,u+2020,u+20a0-20ab,u+20ad-20c4,u+2113,u+2c60-2c7f,u+a720-a7ff; }
-@font-face { font-family: "Plus Jakarta Sans"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("./fonts/plus-jakarta-sans-latin.woff2") format("woff2"); unicode-range: u+00??,u+0131,u+0152-0153,u+02bb-02bc,u+02c6,u+02da,u+02dc,u+0304,u+0308,u+0329,u+2000-206f,u+20ac,u+2122,u+2191,u+2193,u+2212,u+2215,u+feff,u+fffd; }
+/* Fonts are kept in the project (both under the SIL Open Font License), so a build never depends on Google Fonts.
+   Poppins: headings, close to the bold geometric lettering on the school's printed letterhead. Figtree: everything else. */
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 500; font-display: swap; src: url("./fonts/poppins-latin-ext-500-normal.woff2") format("woff2"); unicode-range: u+0100-02ba,u+02bd-02c5,u+02c7-02cc,u+02ce-02d7,u+02dd-02ff,u+0304,u+0308,u+0329,u+1d00-1dbf,u+1e00-1e9f,u+1ef2-1eff,u+2020,u+20a0-20ab,u+20ad-20c4,u+2113,u+2c60-2c7f,u+a720-a7ff; }
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 500; font-display: swap; src: url("./fonts/poppins-latin-500-normal.woff2") format("woff2"); unicode-range: u+00??,u+0131,u+0152-0153,u+02bb-02bc,u+02c6,u+02da,u+02dc,u+0304,u+0308,u+0329,u+2000-206f,u+20ac,u+2122,u+2191,u+2193,u+2212,u+2215,u+feff,u+fffd; }
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 600; font-display: swap; src: url("./fonts/poppins-latin-ext-600-normal.woff2") format("woff2"); unicode-range: u+0100-02ba,u+02bd-02c5,u+02c7-02cc,u+02ce-02d7,u+02dd-02ff,u+0304,u+0308,u+0329,u+1d00-1dbf,u+1e00-1e9f,u+1ef2-1eff,u+2020,u+20a0-20ab,u+20ad-20c4,u+2113,u+2c60-2c7f,u+a720-a7ff; }
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 600; font-display: swap; src: url("./fonts/poppins-latin-600-normal.woff2") format("woff2"); unicode-range: u+00??,u+0131,u+0152-0153,u+02bb-02bc,u+02c6,u+02da,u+02dc,u+0304,u+0308,u+0329,u+2000-206f,u+20ac,u+2122,u+2191,u+2193,u+2212,u+2215,u+feff,u+fffd; }
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/poppins-latin-ext-700-normal.woff2") format("woff2"); unicode-range: u+0100-02ba,u+02bd-02c5,u+02c7-02cc,u+02ce-02d7,u+02dd-02ff,u+0304,u+0308,u+0329,u+1d00-1dbf,u+1e00-1e9f,u+1ef2-1eff,u+2020,u+20a0-20ab,u+20ad-20c4,u+2113,u+2c60-2c7f,u+a720-a7ff; }
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/poppins-latin-700-normal.woff2") format("woff2"); unicode-range: u+00??,u+0131,u+0152-0153,u+02bb-02bc,u+02c6,u+02da,u+02dc,u+0304,u+0308,u+0329,u+2000-206f,u+20ac,u+2122,u+2191,u+2193,u+2212,u+2215,u+feff,u+fffd; }
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("./fonts/figtree-latin-ext.woff2") format("woff2"); unicode-range: u+0100-02ba,u+02bd-02c5,u+02c7-02cc,u+02ce-02d7,u+02dd-02ff,u+0304,u+0308,u+0329,u+1d00-1dbf,u+1e00-1e9f,u+1ef2-1eff,u+2020,u+20a0-20ab,u+20ad-20c4,u+2113,u+2c60-2c7f,u+a720-a7ff; }
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("./fonts/figtree-latin.woff2") format("woff2"); unicode-range: u+00??,u+0131,u+0152-0153,u+02bb-02bc,u+02c6,u+02da,u+02dc,u+0304,u+0308,u+0329,u+2000-206f,u+20ac,u+2122,u+2191,u+2193,u+2212,u+2215,u+feff,u+fffd; }
 
 /* ------------------------------------------------------------------
-   Design tokens — Aasiom School OS
+   Design tokens: International Olympiad School
+   Navy, crimson and gold come from the school crest; the soft block colours (.tone-*) are built around them.
    Colors are space-separated RGB so Tailwind opacity modifiers work.
 ------------------------------------------------------------------- */
 :root {
-  --font-sans: "Inter";
-  --font-display: "Plus Jakarta Sans";
+  --font-sans: "Figtree";
+  --font-display: "Poppins";
   color-scheme: light;
-  --bg: 244 246 251;
+  --bg: 246 248 252;
+  --wash: linear-gradient(180deg, #eaf1fb 0%, #f6f8fc 340px, #fbf8f3 100%);
   --surface: 255 255 255;
-  --surface-2: 248 250 253;
-  --border: 228 232 241;
-  --fg: 15 23 42;
-  --muted: 84 96 120;
-  --subtle: 140 150 170;
+  --surface-2: 243 246 251;
+  --border: 224 230 240;
+  --fg: 22 34 58;
+  --muted: 78 91 116;
+  --subtle: 88 100 124;
 
-  --brand: 19 41 75;        /* brand navy */
-  --brand-2: 30 64 120;
-  --primary: 59 91 219;
+  --brand: 19 41 75;        /* crest navy */
+  --brand-2: 35 68 124;
+  --crimson: 190 38 42;
+  --gold: 240 184 62;
+  --primary: 34 68 138;
   --primary-fg: 255 255 255;
-  --primary-soft: 235 240 255;
+  --primary-soft: 227 236 251;
 
-  --success: 22 150 92;
-  --success-soft: 228 247 237;
-  --warning: 210 125 0;
-  --warning-soft: 255 244 222;
-  --danger: 220 52 64;
-  --danger-soft: 254 233 235;
-  --info: 14 140 190;
-  --info-soft: 225 244 252;
+  --success: 20 112 74;
+  --success-soft: 219 242 228;
+  --warning: 146 86 0;
+  --warning-soft: 254 240 208;
+  --danger: 188 34 48;
+  --danger-soft: 253 228 231;
+  --info: 11 100 140;
+  --info-soft: 217 239 248;
+  --lilac: 98 74 176;
+  --lilac-soft: 235 230 250;
+  --hero-soft: linear-gradient(112deg, #d9e7fc 0%, #e9e3fa 52%, #fde7d6 100%);
 
-  /* Chart series (validated categorical order) */
   --series-1: #2a78d6;
   --series-2: #eb6834;
   --series-3: #1baf7a;
@@ -54,28 +65,34 @@
 
 .dark {
   color-scheme: dark;
-  --bg: 9 12 22;
-  --surface: 17 22 36;
-  --surface-2: 22 28 45;
-  --border: 36 44 66;
-  --fg: 232 236 245;
-  --muted: 152 162 186;
-  --subtle: 105 115 140;
+  --bg: 12 18 32;
+  --wash: linear-gradient(180deg, #131f39 0%, #0c1220 340px, #100f1a 100%);
+  --surface: 21 29 48;
+  --surface-2: 29 39 62;
+  --border: 43 55 83;
+  --fg: 234 239 249;
+  --muted: 172 183 207;
+  --subtle: 148 160 186;
 
-  --brand: 12 20 38;
-  --brand-2: 26 40 76;
-  --primary: 110 140 255;
-  --primary-fg: 8 12 28;
-  --primary-soft: 30 40 80;
+  --brand: 22 38 70;
+  --brand-2: 40 68 120;
+  --crimson: 232 88 92;
+  --gold: 244 200 92;
+  --primary: 146 182 252;
+  --primary-fg: 12 22 46;
+  --primary-soft: 36 54 96;
 
-  --success: 52 199 128;
-  --success-soft: 16 48 36;
-  --warning: 245 170 50;
-  --warning-soft: 56 40 12;
-  --danger: 248 100 110;
-  --danger-soft: 60 20 26;
-  --info: 70 190 235;
-  --info-soft: 14 42 58;
+  --success: 104 212 158;
+  --success-soft: 22 56 44;
+  --warning: 246 192 92;
+  --warning-soft: 62 46 18;
+  --danger: 252 142 152;
+  --danger-soft: 72 28 38;
+  --info: 112 202 236;
+  --info-soft: 18 50 68;
+  --lilac: 190 175 250;
+  --lilac-soft: 50 43 84;
+  --hero-soft: linear-gradient(112deg, #1c3157 0%, #2e2854 52%, #45302b 100%);
 
   --series-1: #3987e5;
   --series-2: #d95926;
@@ -94,7 +111,6 @@
   html { -webkit-tap-highlight-color: transparent; }
   body {
     @apply bg-bg text-fg antialiased;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
   ::selection { background: rgb(var(--primary) / 0.22); }
   *::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -111,8 +127,60 @@
 
 @layer components {
   .card {
-    @apply rounded-2xl border bg-surface shadow-card;
+    @apply rounded-2xl border shadow-card;
+    background-color: rgb(var(--card, var(--surface)));
   }
+  /* Small icon tiles and initials: take the colour of the block they sit in. */
+  .chip { background-color: rgb(var(--chip, var(--primary-soft))); color: rgb(var(--ink, var(--primary))); }
+
+  /* Soft block colours. Each one also sets the inner tint and line colour, so everything inside a block matches it. */
+  .tone-sky { --card: 238 245 254; --surface-2: 225 236 251; --border: 206 222 244; --chip: 206 222 244; --ink: 36 84 160; }
+  .dark .tone-sky { --card: 22 34 58; --surface-2: 30 45 75; --border: 44 63 101; --chip: 44 63 101; --ink: 152 189 250; }
+  .tone-gold { --card: 255 249 235; --surface-2: 251 240 214; --border: 241 224 183; --chip: 241 224 183; --ink: 130 84 0; }
+  .dark .tone-gold { --card: 41 35 23; --surface-2: 55 47 30; --border: 76 64 40; --chip: 76 64 40; --ink: 240 202 116; }
+  .tone-sage { --card: 239 248 242; --surface-2: 223 240 229; --border: 201 227 210; --chip: 201 227 210; --ink: 22 100 66; }
+  .dark .tone-sage { --card: 20 41 36; --surface-2: 27 54 47; --border: 40 75 65; --chip: 40 75 65; --ink: 124 216 170; }
+  .tone-lilac { --card: 245 242 253; --surface-2: 234 229 249; --border: 217 209 241; --chip: 217 209 241; --ink: 92 70 168; }
+  .dark .tone-lilac { --card: 35 31 58; --surface-2: 46 41 76; --border: 64 57 101; --chip: 64 57 101; --ink: 190 175 250; }
+  .tone-peach { --card: 255 245 239; --surface-2: 252 233 223; --border: 245 214 199; --chip: 245 214 199; --ink: 158 66 26; }
+  .dark .tone-peach { --card: 46 31 28; --surface-2: 61 41 37; --border: 84 58 50; --chip: 84 58 50; --ink: 247 174 140; }
+  .tone-aqua { --card: 236 248 249; --surface-2: 218 239 242; --border: 193 225 229; --chip: 193 225 229; --ink: 12 96 108; }
+  .dark .tone-aqua { --card: 17 40 48; --surface-2: 23 53 63; --border: 36 74 87; --chip: 36 74 87; --ink: 116 211 222; }
+  .tone-rose { --card: 254 242 244; --surface-2: 251 228 232; --border: 243 206 212; --chip: 243 206 212; --ink: 170 30 48; }
+  .dark .tone-rose { --card: 49 27 35; --surface-2: 65 36 46; --border: 90 50 63; --chip: 90 50 63; --ink: 250 156 169; }
+  /* Cards side by side get different colours by themselves, unless a page picks one with tone-*. */
+  :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 1) { --card: 238 245 254; --surface-2: 225 236 251; --border: 206 222 244; --chip: 206 222 244; --ink: 36 84 160; }
+  .dark :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 1) { --card: 22 34 58; --surface-2: 30 45 75; --border: 44 63 101; --chip: 44 63 101; --ink: 152 189 250; }
+  :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 2) { --card: 255 249 235; --surface-2: 251 240 214; --border: 241 224 183; --chip: 241 224 183; --ink: 130 84 0; }
+  .dark :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 2) { --card: 41 35 23; --surface-2: 55 47 30; --border: 76 64 40; --chip: 76 64 40; --ink: 240 202 116; }
+  :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 3) { --card: 239 248 242; --surface-2: 223 240 229; --border: 201 227 210; --chip: 201 227 210; --ink: 22 100 66; }
+  .dark :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 3) { --card: 20 41 36; --surface-2: 27 54 47; --border: 40 75 65; --chip: 40 75 65; --ink: 124 216 170; }
+  :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 4) { --card: 245 242 253; --surface-2: 234 229 249; --border: 217 209 241; --chip: 217 209 241; --ink: 92 70 168; }
+  .dark :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 4) { --card: 35 31 58; --surface-2: 46 41 76; --border: 64 57 101; --chip: 64 57 101; --ink: 190 175 250; }
+  :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 5) { --card: 255 245 239; --surface-2: 252 233 223; --border: 245 214 199; --chip: 245 214 199; --ink: 158 66 26; }
+  .dark :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 5) { --card: 46 31 28; --surface-2: 61 41 37; --border: 84 58 50; --chip: 84 58 50; --ink: 247 174 140; }
+  :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 6) { --card: 236 248 249; --surface-2: 218 239 242; --border: 193 225 229; --chip: 193 225 229; --ink: 12 96 108; }
+  .dark :is(.grid, .tone-cycle) > .card:not([class*="tone-"], .print-area):nth-child(6n + 6) { --card: 17 40 48; --surface-2: 23 53 63; --border: 36 74 87; --chip: 36 74 87; --ink: 116 211 222; }
+
+  /* Navy side menu with a gold marker, in light and dark mode. */
+  .side {
+    --surface: 19 41 75; --surface-2: 32 58 101; --border: 40 66 110; --fg: 244 247 253; --muted: 200 212 233; --subtle: 154 173 207;
+    --primary: 244 200 92; --primary-fg: 19 34 62; --primary-soft: 41 69 117; --brand: 31 57 101; --brand-2: 47 78 133;
+    color: rgb(var(--fg));
+  }
+  .dark .side { --surface: 14 23 42; --surface-2: 28 42 72; --border: 34 48 78; --primary-soft: 36 52 88; --brand: 25 42 76; --brand-2: 40 64 112; }
+  .side-group { --tint: 154 190 250; }
+  .side-group:nth-child(4n + 2) { --tint: 246 178 146; }
+  .side-group:nth-child(4n + 3) { --tint: 140 216 178; }
+  .side-group:nth-child(4n + 4) { --tint: 198 184 250; }
+
+  /* Headline areas. hero: deep navy with the crest's three colours along the bottom. hero-soft: pastel. */
+  .hero { background-image: linear-gradient(118deg, #10234a 0%, #1c3b74 58%, #30589c 100%); }
+  .hero::after, .hero-soft::after {
+    content: ""; position: absolute; inset: auto 0 0 0; height: 3px;
+    background: linear-gradient(90deg, rgb(var(--crimson)) 0 33.3%, rgb(var(--gold)) 33.3% 66.6%, rgb(var(--brand-2)) 66.6%);
+  }
+  .hero-soft { background-image: var(--hero-soft); }
   .card-hover {
     @apply transition duration-200 hover:-translate-y-0.5 hover:shadow-lift;
   }
@@ -120,10 +188,10 @@
     @apply h-10 w-full rounded-xl border bg-surface px-3 text-sm text-fg placeholder:text-subtle
       outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/15;
   }
-  .label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted; }
+  .label { @apply mb-1.5 block text-[13px] font-semibold text-muted; }
   .table-base { @apply w-full text-left text-sm; }
   .table-base thead th {
-    @apply sticky top-0 z-[1] whitespace-nowrap border-b bg-surface-2 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted;
+    @apply sticky top-0 z-[1] whitespace-nowrap border-b bg-surface-2 px-4 py-3 text-[13px] font-semibold text-muted;
   }
   .table-base tbody td { @apply border-b px-4 py-3 align-middle; }
   .table-base tbody tr { @apply transition-colors hover:bg-surface-2; }
@@ -136,7 +204,7 @@
   }
   .text-gradient {
     @apply bg-clip-text text-transparent;
-    background-image: linear-gradient(120deg, rgb(var(--primary)), #22c1a0 60%, #f59e0b);
+    background-image: linear-gradient(120deg, rgb(var(--primary)), rgb(var(--crimson)) 60%, rgb(var(--gold)));
   }
 }
 

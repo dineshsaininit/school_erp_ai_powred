@@ -67,9 +67,9 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
     <>
       <Link href={own ? "/dashboard" : "/students"} className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-fg"><ArrowLeft className="h-4 w-4" /> {own ? "Dashboard" : "All students"}</Link>
       <Card className="overflow-hidden">
-        <div className="relative h-28 bg-gradient-to-r from-[#16316a] via-[#3b5bdb] to-[#22a6b3]"><div className="grid-bg absolute inset-0 opacity-50" /></div>
+        <div className="hero-soft relative h-28" />
         <div className="flex flex-col gap-4 px-6 pb-6 md:flex-row md:items-end">
-          <Avatar name={s.fullName} size={96} className="-mt-12 ring-4" src={photoUrl.student(s.id, s.hasPhoto)} />
+          <Avatar name={s.fullName} size={96} className="relative z-[1] -mt-12 ring-4" src={photoUrl.student(s.id, s.hasPhoto)} />
           <div className="flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-display text-2xl font-bold">{s.fullName}</h1>
@@ -121,7 +121,7 @@ export default function StudentProfilePage({ params }: { params: Promise<{ id: s
                 </div>
               )}
             </Card>
-            <div className="grid gap-4 xl:col-span-2 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-3 xl:col-span-2 xl:content-start">
               <Card className="flex flex-col items-center p-5 text-center">
                 <Ring value={s.attendancePct} size={108} color={s.attendancePct >= 75 ? "rgb(var(--success))" : "rgb(var(--danger))"}><p className="font-display text-xl font-bold">{s.attendanceMarked === false ? "—" : `${Math.round(s.attendancePct)}%`}</p></Ring>
                 <p className="mt-3 text-sm font-semibold">Attendance</p><p className="text-xs text-muted">{s.attendanceMarked === false ? "Not marked yet this year" : s.attendancePct >= 75 ? "Meets 75% rule" : "Below 75% — action needed"}</p>

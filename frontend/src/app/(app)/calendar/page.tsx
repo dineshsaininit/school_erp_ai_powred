@@ -13,7 +13,7 @@ const KIND: Record<CalendarEvent["kind"], { label: string; dot: string; chip: st
   HOLIDAY: { label: "Holiday", dot: "bg-success", chip: "bg-success-soft text-success" },
   EXAM: { label: "Exam", dot: "bg-danger", chip: "bg-danger-soft text-danger" },
   EVENT: { label: "Event", dot: "bg-primary", chip: "bg-primary-soft text-primary" },
-  MEETING: { label: "Meeting", dot: "bg-violet-500", chip: "bg-violet-500/10 text-violet-600 dark:text-violet-300" },
+  MEETING: { label: "Meeting", dot: "bg-lilac", chip: "bg-lilac-soft text-lilac" },
   DEADLINE: { label: "Deadline", dot: "bg-warning", chip: "bg-warning-soft text-warning" },
 };
 const TODAY = todayIso();
